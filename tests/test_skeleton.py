@@ -31,7 +31,7 @@ def test_module_failing_to_stop_is_logged_and_others_still_stop(tmp_path):
 def test_registry_holds_the_ported_modules_in_start_order():
     names = [module.name for module in registered_modules()]
 
-    assert names == ["vc", "dc", "uiac", "dbc"]
+    assert names == ["vc", "dc", "uiac", "dbc", "cc"]
 
 
 def test_bearer_mode_without_token_refuses_module_requests(tmp_path):

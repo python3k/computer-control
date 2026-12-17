@@ -33,6 +33,7 @@ include = ["computer_controller*"]
 
 [tool.setuptools.package-data]
 "computer_controller.modules.vc" = ["*.ps1"]
+"computer_controller.modules.cc" = ["*.ps1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -40,6 +41,7 @@ addopts = "--cov --cov-report=term-missing --cov-report=json:coverage.json"
 markers = [
   "speech_worker: starts the real PowerShell speech worker with its sound sent nowhere",
   "speech_detector: runs the real speech detector (Silero VAD) from models/ on the CPU (skipped when the model file is missing)",
+  "camera_worker: runs the real PowerShell camera worker code without the camera (ping, or frame extraction from a generated MP4; never a capture)",
   "e2e: uses the real mouse, keyboard or screen on this machine; skipped unless pytest runs with --e2e",
   "whisper: runs the real Whisper pipeline from models/ (skipped when the model folder is missing; device from VC_TEST_WHISPER_DEVICE, default CPU)",
 ]
