@@ -1,0 +1,36 @@
+[project]
+name = "computer-controller"
+version = "0.1.0"
+description = "One local FastAPI app bundling the desktop, browser, UI Automation, voice and camera controllers on one port."
+requires-python = ">=3.14"
+dependencies = [
+  "fastapi",
+  "pydantic",
+  "uvicorn",
+]
+
+[project.optional-dependencies]
+test = [
+  "httpx",
+  "pytest",
+  "pytest-cov",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["computer_controller*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov --cov-report=term-missing --cov-report=json:coverage.json"
+
+[tool.coverage.run]
+branch = true
+source = ["computer_controller"]
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
