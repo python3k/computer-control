@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -8,6 +9,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial, wraps
 from uuid import uuid4
 
 from fastapi import APIRouter
@@ -49,6 +52,7 @@ ENVIRONMENT_PREFIX = "DESKTOP_CONTROLLER_"
 SNAPSHOT_ENVIRONMENT_PREFIX = "SNAPSHOTTER_"
 SNAPSHOT_SETTING_DEFAULTS = {"SNAPSHOTTER_DRAW_CURSOR": "0", "SNAPSHOTTER_STORAGE_DIR": "./run/snapshots"}
 HEALTH_PATH = "/dc/health"
+ACTION_THREAD_NAME_PREFIX = "dc-actions"
 TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
 TAKEOVER_CHECK_OFF_WORDS = frozenset({"1", "true", "yes"})
 
@@ -257,11 +261,28 @@ def _normalize_legacy_request(body: dict) -> dict:
 
 
 
+def _run_on_the_action_thread[**P, R](
+    read_action_executor: Callable[[], ThreadPoolExecutor],
+) -> Callable[[Callable[P, R]], Callable[P, Awaitable[R]]]:
+    def decorate(route: Callable[P, R]) -> Callable[P, Awaitable[R]]:
+        @wraps(route)
+        async def run_on_the_action_thread(*args: P.args, **kwargs: P.kwargs) -> R:
+            loop = asyncio.get_running_loop()
+            action_executor = read_action_executor()
+            bound_route = partial(route, *args, **kwargs)
+            return await loop.run_in_executor(action_executor, bound_route)
+
+        return run_on_the_action_thread
+
+    return decorate
+
+
 def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
     executor = runtime.executor
     approval_session = runtime.approval_session
     prompt_lock = threading.Lock()
     replay_lock = threading.Lock()
+    one_action_at_a_time = _run_on_the_action_thread(lambda: runtime.action_executor)
 
     @router.get("/health")
     def health() -> dict[str, str]:
@@ -323,7 +344,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
         }
 
     @router.post("/cursor/move")
-    async def cursor_move(request: CursorMoveRequest) -> dict[str, object]:
+    @one_action_at_a_time
+    def cursor_move(request: CursorMoveRequest) -> dict[str, object]:
         profile = executor.get_environment_profile()
         motion = request.motion if isinstance(request.motion, dict) else {}
         steps, target = executor.move_mouse_canonical(request.x, request.y, motion, abort_on_user_input=True)
@@ -339,7 +361,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
         }
 
     @router.post("/actions/mouse/move", response_model=ActionExecuteResponse)
-    async def move_mouse(request: MouseMoveRequest) -> ActionExecuteResponse:
+    @one_action_at_a_time
+    def move_mouse(request: MouseMoveRequest) -> ActionExecuteResponse:
         started = _utc_now()
         action_id = f"mouse-move-{uuid4()}"
         env_profile = executor.get_environment_profile()
@@ -401,7 +424,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
             )
 
     @router.post("/actions/mouse/drag-path", response_model=ActionExecuteResponse)
-    async def drag_path(request: DragPathRequest) -> ActionExecuteResponse:
+    @one_action_at_a_time
+    def drag_path(request: DragPathRequest) -> ActionExecuteResponse:
         started = _utc_now()
         action_id = f"mouse-drag-path-{uuid4()}"
         env_profile = executor.get_environment_profile()
@@ -464,7 +488,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
             )
 
     @router.post("/actions/keyboard/chord", response_model=ActionExecuteResponse)
-    async def key_chord(request: KeyChordRequest) -> ActionExecuteResponse:
+    @one_action_at_a_time
+    def key_chord(request: KeyChordRequest) -> ActionExecuteResponse:
         started = _utc_now()
         action_id = f"key-chord-{uuid4()}"
         env_profile = executor.get_environment_profile()
@@ -500,7 +525,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
             )
 
     @router.post("/actions/keyboard/type", response_model=ActionExecuteResponse)
-    async def type_text(request: TypeTextRequest) -> ActionExecuteResponse:
+    @one_action_at_a_time
+    def type_text(request: TypeTextRequest) -> ActionExecuteResponse:
         started = _utc_now()
         action_id = f"type-text-{uuid4()}"
         env_profile = executor.get_environment_profile()
@@ -537,7 +563,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
             )
 
     @router.post("/actions/screenshot", response_model=ActionExecuteResponse)
-    async def screenshot(request: ScreenshotActionRequest) -> ActionExecuteResponse:
+    @one_action_at_a_time
+    def screenshot(request: ScreenshotActionRequest) -> ActionExecuteResponse:
         started = _utc_now()
         action_id = f"screenshot-{uuid4()}"
         env_profile = executor.get_environment_profile()
@@ -564,9 +591,8 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
         )
 
 
-    @router.post("/actions/execute")
-    async def execute_action(request: Request):
-        raw = await request.json()
+    @one_action_at_a_time
+    def run_execute_action(raw: object) -> JSONResponse:
         if not isinstance(raw, dict):
             return _invalid_request_response("invalid-request", "request body must be a JSON object")
         normalized = _normalize_legacy_request(raw)
@@ -886,6 +912,12 @@ def _add_routes(router: APIRouter, runtime: "DcModule") -> None:
                 },
             ).model_dump())
 
+    @router.post("/actions/execute")
+    async def execute_action(request: Request) -> JSONResponse:
+        raw = await request.json()
+        reply = await run_execute_action(raw)
+        return reply
+
 
 class ApprovalSession:
     def __init__(self, executor: DesktopExecutor, takeover_check_disabled: Callable[[], bool]) -> None:
@@ -986,6 +1018,7 @@ class DcModule:
         self._config: DcConfig | None = None
         self._store: SQLiteStateStore | None = None
         self.executor = DesktopExecutor()
+        self._action_executor: ThreadPoolExecutor | None = None
         self.approval_session = ApprovalSession(self.executor, self._is_takeover_check_disabled)
         self.exception_handlers: Mapping[type[Exception], ExceptionHandler] = {
             RequestValidationError: answer_request_validation_error,
@@ -1004,6 +1037,12 @@ class DcModule:
             raise ModuleNotStartedError("DC is not started")
         return self._store
 
+    @property
+    def action_executor(self) -> ThreadPoolExecutor:
+        if self._action_executor is None:
+            raise ModuleNotStartedError("DC is not started")
+        return self._action_executor
+
     def _is_takeover_check_disabled(self) -> bool:
         return self.config.takeover_check_disabled
 
@@ -1020,9 +1059,14 @@ class DcModule:
         self._hand_over_settings(snapshot_settings)
         self._store = SQLiteStateStore(db_path=config.sqlite_path, ttl_seconds=config.replay_ttl_seconds)
         self._config = config
+        self._action_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=ACTION_THREAD_NAME_PREFIX)
         logger.info("DC state store at %s, dry run %s, auth mode %s", config.sqlite_path, config.dry_run, config.auth_mode)
 
     async def stop(self) -> None:
+        action_executor = self._action_executor
+        self._action_executor = None
+        if action_executor is not None:
+            await asyncio.to_thread(action_executor.shutdown, wait=True)
         store = self._store
         self._store = None
         if store is not None:
