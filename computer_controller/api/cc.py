@@ -3,8 +3,12 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
+import functools
 import logging
+import tempfile
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -31,12 +35,16 @@ logger = logging.getLogger(__name__)
 
 SERVICE_NAME = "camera-control"
 ENVIRONMENT_PREFIX = "CC_"
+IMAGE_DIR_SETTING = "CC_IMAGE_DIR"
+APP_FOLDER_NAME = "computer-controller"
 WATCH_MODE_NOT_BUILT = "off"
 LOOK_RUN_JOIN_S = 5.0
 DEFAULT_NEXT_TIMEOUT_S = 25.0
 LONGEST_NEXT_TIMEOUT_S = 60.0
 JSON_MEDIA_TYPE = "application/json"
 HEALTH_PATH = "/cc/health"
+ACTION_THREAD_NAME_PREFIX = "cc-actions"
+ACTION_WORKERS = 2
 
 
 class CameraService:
@@ -56,19 +64,21 @@ class CameraService:
         self.looks = LookRuns(settings, self._camera, self._switch, look_clock or MonotonicClock())
         self._switch_lock = asyncio.Lock()
         self._event_loop: asyncio.AbstractEventLoop | None = None
+        self._action_executor: ThreadPoolExecutor | None = None
         self._camera_key: CameraKey | None = None
         if key_state is not None:
             camera_key_name = resolve_camera_key(settings.camera_key)
             self._camera_key = CameraKey(camera_key_name, key_state, self._on_key_gesture)
 
     async def start_up(self) -> None:
+        self._action_executor = ThreadPoolExecutor(max_workers=ACTION_WORKERS, thread_name_prefix=ACTION_THREAD_NAME_PREFIX)
         self._images.prepare()
         self._worker.start()
         self._event_loop = asyncio.get_running_loop()
         if self._camera_key is not None:
             self._camera_key.start()
             async with self._switch_lock:
-                self._show_mode_on_the_light()
+                await self._show_mode_on_the_light()
 
     def shut_down(self) -> None:
         if self._camera_key is not None:
@@ -77,6 +87,21 @@ class CameraService:
         self._worker.shutdown()
         self.looks.wait_for_the_run_to_end(LOOK_RUN_JOIN_S)
         self._images.wipe()
+        self._shut_down_the_action_executor()
+
+    def _shut_down_the_action_executor(self) -> None:
+        action_executor = self._action_executor
+        self._action_executor = None
+        if action_executor is not None:
+            action_executor.shutdown(wait=False, cancel_futures=True)
+
+    async def _run_on_an_action_thread[**P, R](self, action: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
+        action_executor = self._action_executor
+        if action_executor is None:
+            raise RuntimeError("CC is not started.")
+        loop = asyncio.get_running_loop()
+        bound_action = functools.partial(action, *args, **kwargs)
+        return await loop.run_in_executor(action_executor, bound_action)
 
     def status(self) -> dict[str, Any]:
         return {
@@ -98,17 +123,17 @@ class CameraService:
     async def switch_camera(self, on: bool, switched_by: OffReason) -> dict[str, Any]:
         async with self._switch_lock:
             self._stop_the_looks_before_switching_off(on, switched_by)
-            await asyncio.to_thread(self._camera.set_mode, on, switched_by)
-            self._show_mode_on_the_light()
+            await self._run_on_an_action_thread(self._camera.set_mode, on, switched_by)
+            await self._show_mode_on_the_light()
         return {"ok": True, "toggle_on": self._switch.camera_on}
 
     async def snapshot(self, request: SnapshotRequest | None) -> dict[str, Any]:
         options = request or SnapshotRequest()
-        result = await asyncio.to_thread(self._camera.snapshot, options.max_edge_px)
+        result = await self._run_on_an_action_thread(self._camera.snapshot, options.max_edge_px)
         return {"ok": True, **result}
 
     async def clip(self, request: ClipRequest) -> dict[str, Any]:
-        result = await asyncio.to_thread(self._camera.clip, request.seconds, request.frames, request.max_edge_px)
+        result = await self._run_on_an_action_thread(self._camera.clip, request.seconds, request.frames, request.max_edge_px)
         return {"ok": True, **result}
 
     async def start_looks(self, request: LookStartRequest | None) -> dict[str, Any]:
@@ -128,14 +153,17 @@ class CameraService:
                 f"timeout_s must be below CC_LOOK_IDLE_S ({self._settings.look_idle_s:g} s), "
                 "or the run ends as idle while the caller still waits",
             )
-        answer = await asyncio.to_thread(self.looks.next_look, run, after, timeout_s)
+        answer = await self._run_on_an_action_thread(self.looks.next_look, run, after, timeout_s)
         return {"ok": True, **answer}
 
-    def _show_mode_on_the_light(self) -> None:
+    async def _show_mode_on_the_light(self) -> None:
+        await self._run_on_an_action_thread(self._set_the_light, self._switch.camera_on)
+
+    def _set_the_light(self, on: bool) -> None:
         if self._camera_key is None:
             return
         try:
-            self._camera_key.show_on_light(self._switch.camera_on)
+            self._camera_key.show_on_light(on)
         except Exception:
             logger.exception("The camera key's light could not be set to match camera mode")
 
@@ -147,12 +175,12 @@ class CameraService:
         async with self._switch_lock:
             if not self._switch.enabled_by_caller:
                 logger.info("The camera key (%s) was pressed with camera mode not started by POST /start or POST /toggle; it stays off", gesture)
-                self._show_mode_on_the_light()
+                await self._show_mode_on_the_light()
                 return
             turn_on = not self._switch.camera_on
             self._stop_the_looks_before_switching_off(turn_on, "key")
-            await asyncio.to_thread(self._camera.set_mode, turn_on, "key")
-            self._show_mode_on_the_light()
+            await self._run_on_an_action_thread(self._camera.set_mode, turn_on, "key")
+            await self._show_mode_on_the_light()
         logger.info("The camera key (%s) switched camera mode %s", gesture, "on" if turn_on else "off")
 
     def _on_key_gesture(self, gesture: Gesture) -> None:
@@ -166,9 +194,16 @@ def _log_key_failure(future: concurrent.futures.Future[None]) -> None:
         logger.error("The camera key's switch failed: %s", error)
 
 
+def build_app_defaults() -> dict[str, str]:
+    temp_root = Path(tempfile.gettempdir())
+    image_root = temp_root / APP_FOLDER_NAME / "cc"
+    return {IMAGE_DIR_SETTING: str(image_root)}
+
+
 def build_cc_settings(app_settings: ControllerSettings) -> CcSettings:
     environment = read_environment_with_prefix(ENVIRONMENT_PREFIX)
-    hand_over_to_copied_code(environment)
+    app_defaults = build_app_defaults()
+    hand_over_to_copied_code({**app_defaults, **environment})
     own_settings = CcSettings.from_env()
     return dataclasses.replace(own_settings, host=app_settings.host, port=app_settings.port)
 

@@ -38,7 +38,21 @@ py -3.14 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e .[test]
 ```
 
-The voice module also needs its model files in `models\vc\`.
+### Voice (optional)
+
+To let the assistant listen, supply your own speech-to-text model. The repo ships no models.
+
+- **Hardware:** an Intel Core Ultra processor with an NPU (the default, `VC_DEVICE=NPU`), or the CPU
+  (`VC_DEVICE=CPU`). Other devices OpenVINO supports may work but are untested.
+- **Model:** a light speech-to-text model with the Whisper architecture, converted to OpenVINO IR (the format
+  OpenVINO GenAI loads), small enough for the NPU, in `models\vc\speech-to-text\` (or the folder
+  `VC_MODEL_DIR` names).
+- **Optional speech detector:** a voice activity model in ONNX format, in `models\vc\speech-detector\` (or
+  `VC_SPEECH_DETECTOR_DIR`); OpenVINO runs it on the CPU. It lets the assistant
+  notice when you start talking while it speaks; without it, that goes by loudness alone.
+
+Check each model's licence when you download it. Without a speech-to-text model, the voice module still speaks but
+cannot listen.
 
 ## Start, check, stop
 
@@ -56,8 +70,10 @@ state. Each module's endpoints sit under its path, for example `GET /vc/status`.
 The app works with any AI assistant that can make local HTTP calls. It only offers the API; the assistant also
 needs instructions on how and when to use it, in whatever form it reads: a skill, or an instructions file such
 as `CLAUDE.md` or `AGENTS.md`. The instructions should name this app's address and endpoints, the
-safety rules (which actions need your go-ahead), and which module fits which job. No such instructions are
-included in this repo.
+safety rules (which actions need your go-ahead), and which module fits which job.
+
+`templates\assistant-skill\` holds a template for exactly that. Fill in its placeholders yourself, or ask your
+assistant to do it, to get a skill or an instructions file of your own.
 
 ## Settings
 

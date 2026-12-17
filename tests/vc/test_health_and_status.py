@@ -209,8 +209,8 @@ def test_default_model_folder_is_the_repos_models_vc_folder(monkeypatch: pytest.
 
     settings = build_vc_settings(build_app_settings())
 
-    assert settings.model_dir == APP_REPO_DIR / "models" / "vc" / "whisper-tiny-int8-ov"
-    assert settings.speech_detector_dir == APP_REPO_DIR / "models" / "vc" / "silero-vad"
+    assert settings.model_dir == APP_REPO_DIR / "models" / "vc" / "speech-to-text"
+    assert settings.speech_detector_dir == APP_REPO_DIR / "models" / "vc" / "speech-detector"
     assert (APP_REPO_DIR / "pyproject.toml").is_file()
 
 

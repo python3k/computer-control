@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
+import threading
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import comtypes
@@ -9,10 +12,10 @@ import pytest
 
 from computer_controller.api import uiac as adapter
 from computer_controller.api.uiac import ModuleNotStartedError, UiacModule
-from computer_controller.modules.uiac import actions, focus, uia, watch, windowing
+from computer_controller.modules.uiac import actions, capture, focus, uia, watch, windowing
 from computer_controller.modules.uiac.errors import ControllerError
 
-from .conftest import TestClient
+from .conftest import TestClient, build_uiac_settings
 
 ELEMENT_NOT_AVAILABLE = -2147220991
 WINDOW_SCOPE = {"scope": {"hwnd": 4242}}
@@ -299,6 +302,79 @@ def test_wait_change_passes_on_other_com_failures(client: TestClient, control: F
     body = post_wait_change(client)
 
     assert body["error"]["code"] == "UIA_UNAVAILABLE"
+
+
+REPO_DIR = Path(__file__).resolve().parents[2]
+APP_CAPTURE_DIR = REPO_DIR / "runs" / "captures"
+FAKE_PIXELS = capture.WindowPixels(hwnd=4242, width=2, height=1, rgb=b"\x01\x02\x03\x01\x02\x03")
+
+
+@pytest.fixture
+def captured_window(control: FakeControl, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    encoding_threads: list[str] = []
+    real_encode_png = capture.encode_png
+
+    def encode_and_note_the_thread(width: int, height: int, rgb: bytes) -> bytes:
+        encoding_threads.append(threading.current_thread().name)
+        return real_encode_png(width, height, rgb)
+
+    monkeypatch.setattr(windowing, "window_handle_of", answer_with(4242))
+    monkeypatch.setattr(windowing, "describe_window", lambda hwnd: {"hwnd": hwnd})
+    monkeypatch.setattr(capture, "grab_window", answer_with(FAKE_PIXELS))
+    monkeypatch.setattr(capture, "encode_png", encode_and_note_the_thread)
+    return encoding_threads
+
+
+def post_capture(client: TestClient) -> dict[str, Any]:
+    body = client.post("/window/capture", json=WINDOW_SCOPE).json()
+    saved = Path(body["result"]["path"])
+    saved.unlink(missing_ok=True)
+    return body
+
+
+def test_window_capture_saves_in_the_app_runs_captures_folder(client: TestClient, captured_window: list[str]) -> None:
+    body = post_capture(client)
+
+    saved = Path(body["result"]["path"])
+    assert saved.parent == APP_CAPTURE_DIR
+    assert re.fullmatch(r"window-4242-\d{8}-\d{6}-\d{6}\.png", saved.name)
+
+
+def test_window_capture_answers_like_the_core_save(client: TestClient, captured_window: list[str]) -> None:
+    body = post_capture(client)
+
+    encoded = capture.encode_png(FAKE_PIXELS.width, FAKE_PIXELS.height, FAKE_PIXELS.rgb)
+    result = body["result"]
+    assert body["ok"] is True
+    assert body["action"] == "capture"
+    assert body["window"] == {"hwnd": 4242}
+    assert list(result) == ["path", "width", "height", "bytes", "uniform"]
+    assert result["width"] == 2
+    assert result["height"] == 1
+    assert result["bytes"] == len(encoded)
+    assert result["uniform"] is True
+
+
+def test_window_capture_saves_on_the_uiac_files_thread(client: TestClient, captured_window: list[str]) -> None:
+    post_capture(client)
+
+    assert len(captured_window) == 1
+    assert captured_window[0].startswith("uiac-files")
+
+
+def test_stop_twice_after_start_does_nothing_more() -> None:
+    module = UiacModule(read_environment=lambda prefix: {})
+    settings = build_uiac_settings()
+
+    async def start_then_stop_twice() -> None:
+        await module.start(settings)
+        await module.stop()
+        await module.stop()
+
+    asyncio.run(start_then_stop_twice())
+
+    with pytest.raises(ModuleNotStartedError):
+        module.file_executor
 
 
 def test_calls_before_start_are_refused() -> None:

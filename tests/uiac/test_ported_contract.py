@@ -14,7 +14,6 @@ from computer_controller.api.uiac import UiacModule, read_uiac_config
 from computer_controller.app import create_app as create_controller_app
 from computer_controller.modules.uiac import win32, windowing
 from computer_controller.modules.uiac.actions import ALLOWED_PATTERN_METHODS
-from computer_controller.modules.uiac.capture import CAPTURE_DIR
 from computer_controller.modules.uiac.errors import ControllerError
 from computer_controller.modules.uiac.models import SnapZone
 from computer_controller.modules.uiac.win32 import MonitorInfo, Rect
@@ -24,6 +23,7 @@ from .conftest import TestClient, build_uiac_settings, create_app
 
 NONEXISTENT_WINDOW_TITLE = "uiac-no-such-window-7c1f"
 PACKAGE_DIR = Path(__file__).resolve().parents[2] / "computer_controller" / "modules" / "uiac"
+APP_CAPTURE_DIR = Path(__file__).resolve().parents[2] / "runs" / "captures"
 
 
 def test_health_reports_service_name(client: TestClient) -> None:
@@ -420,7 +420,7 @@ def test_window_capture_writes_a_png_of_the_window(client: TestClient) -> None:
     image = Path(result["path"])
     try:
         encoded = image.read_bytes()
-        assert image.parent == CAPTURE_DIR
+        assert image.parent == APP_CAPTURE_DIR
         assert encoded[:8] == b"\x89PNG\r\n\x1a\n"
         assert struct.unpack(">II", encoded[16:24]) == (result["width"], result["height"])
         assert result["bytes"] == len(encoded)

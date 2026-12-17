@@ -40,6 +40,25 @@ def test_settings_come_from_the_cc_environment_with_the_app_host_and_port(monkey
     assert settings.device_name == "Integrated Webcam"
 
 
+def test_image_root_defaults_to_the_apps_own_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CC_IMAGE_DIR", "restored after the test")
+    monkeypatch.delenv("CC_IMAGE_DIR")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+
+    settings = build_cc_settings(build_app_settings())
+
+    assert settings.image_root == tmp_path / "computer-controller" / "cc"
+
+
+def test_a_user_set_image_dir_wins_over_the_apps_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CC_IMAGE_DIR", str(tmp_path / "mine"))
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+
+    settings = build_cc_settings(build_app_settings())
+
+    assert settings.image_root == tmp_path / "mine"
+
+
 def test_a_worker_that_cannot_start_stops_the_app_with_cc_named_and_cleans_up(settings: ControllerSettings) -> None:
     folder = ImageFolder(settings.image_root, pid=TEST_PID, process_alive=lambda pid: False)
 

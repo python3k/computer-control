@@ -38,9 +38,8 @@ CALL_ENDED_LINE = "Voice call ended."
 # Provisional (R82_HUNG_SPEECH_WORKER_HOLDS_THE_SWITCH_LOCK): long enough for the line, short enough for a start waiting on it.
 CALL_ENDED_LINE_LIMIT_S = 3.0
 REPO_DIR = Path(__file__).resolve().parents[2]
-# Provisional: the models sit in this repo's git-ignored models\vc folder until the user settles where they belong (HUMAN.md).
-MODULE_MODEL_DIR = REPO_DIR / "models" / "vc" / "whisper-tiny-int8-ov"
-MODULE_SPEECH_DETECTOR_DIR = REPO_DIR / "models" / "vc" / "silero-vad"
+MODULE_MODEL_DIR = REPO_DIR / "models" / "vc" / "speech-to-text"
+MODULE_SPEECH_DETECTOR_DIR = REPO_DIR / "models" / "vc" / "speech-detector"
 
 
 @dataclass(slots=True, frozen=True)

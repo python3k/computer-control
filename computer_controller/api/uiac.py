@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from time import monotonic
 from typing import Any, TypeVar
 
@@ -59,6 +62,9 @@ ENVIRONMENT_PREFIX = "UIA_"
 DEFAULT_TIMEOUT_MS = "5000"
 RESOLVE_RETRY_INTERVAL_S = 0.1
 TRANSIENT_LOOKUP_CODES = frozenset({"ELEMENT_NOT_FOUND", "WINDOW_NOT_FOUND"})
+FILE_THREAD_NAME_PREFIX = "uiac-files"
+REPO_DIR = Path(__file__).resolve().parents[2]
+CAPTURE_DIR = REPO_DIR / "runs" / "captures"
 
 
 @dataclass(slots=True, frozen=True)
@@ -284,6 +290,22 @@ def add_element_action_routes(router: APIRouter, module: UiacModule) -> None:
         return await module.calls.act(request, "focus", focus.focus_element)
 
 
+def save_capture(pixels: capture.WindowPixels) -> dict[str, Any]:
+    encoded = capture.encode_png(pixels.width, pixels.height, pixels.rgb)
+    CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    path = CAPTURE_DIR / f"window-{pixels.hwnd}-{stamp}.png"
+    path.write_bytes(encoded)
+    uniform = capture.is_uniform(pixels.rgb)
+    return {
+        "path": str(path),
+        "width": pixels.width,
+        "height": pixels.height,
+        "bytes": len(encoded),
+        "uniform": uniform,
+    }
+
+
 def add_window_routes(router: APIRouter, module: UiacModule) -> None:
     @router.post("/monitors")
     async def monitors() -> dict[str, Any]:
@@ -323,7 +345,6 @@ def add_window_routes(router: APIRouter, module: UiacModule) -> None:
     async def window_activate(request: WindowRequest) -> dict[str, Any]:
         return await module.calls.change_window(request, "activate", windowing.activate)
 
-    # Provisional: captures land in the verbatim core's default folder (runs/captures beside modules/), until the user picks a folder.
     @router.post("/window/capture")
     async def window_capture(request: WindowRequest) -> dict[str, Any]:
         calls = module.calls
@@ -336,7 +357,8 @@ def add_window_routes(router: APIRouter, module: UiacModule) -> None:
             return pixels, window
 
         pixels, window = await calls.run(grab_resolved_window)
-        saved = await asyncio.to_thread(capture.save_png, pixels)
+        loop = asyncio.get_running_loop()
+        saved = await loop.run_in_executor(module.file_executor, save_capture, pixels)
         return {"ok": True, "action": "capture", "window": window, "result": saved}
 
 
@@ -395,6 +417,7 @@ class UiacModule:
     def __init__(self, read_environment: Callable[[str], Mapping[str, str]] = read_environment_with_prefix) -> None:
         self._read_environment = read_environment
         self._calls: UiaCalls | None = None
+        self._file_executor: ThreadPoolExecutor | None = None
         self.exception_handlers: Mapping[type[Exception], ExceptionHandler] = {
             RequestValidationError: answer_request_validation_error,
             ControllerError: answer_controller_error,
@@ -407,6 +430,12 @@ class UiacModule:
         if self._calls is None:
             raise ModuleNotStartedError("UIAC is not started")
         return self._calls
+
+    @property
+    def file_executor(self) -> ThreadPoolExecutor:
+        if self._file_executor is None:
+            raise ModuleNotStartedError("UIAC is not started")
+        return self._file_executor
 
     def build_router(self, settings: ControllerSettings) -> APIRouter:
         router = APIRouter()
@@ -426,9 +455,14 @@ class UiacModule:
         environment = self._read_environment(ENVIRONMENT_PREFIX)
         config = read_uiac_config(environment)
         self._calls = UiaCalls(UiaWorker(), config)
+        self._file_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=FILE_THREAD_NAME_PREFIX)
         logger.info("UIAC worker ready, default timeout %s ms", config.default_timeout_ms)
 
     async def stop(self) -> None:
+        file_executor = self._file_executor
+        self._file_executor = None
+        if file_executor is not None:
+            await asyncio.to_thread(file_executor.shutdown, wait=True)
         calls = self._calls
         self._calls = None
         if calls is not None:

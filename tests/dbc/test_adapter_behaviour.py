@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from computer_controller.api.dbc import DbcModule, ModuleNotStartedError, build_browser_settings
-from computer_controller.modules.dbc.backends import CHROMIUM_EDGE
+from computer_controller.modules.dbc.backends import BACKENDS, CHROMIUM_EDGE, get_browser_backend
 
 from .conftest import FAKE_BROWSER_EXECUTABLE, TestClient, build_dbc_settings, create_app
 
@@ -77,7 +77,7 @@ def test_start_reads_the_dbc_environment_once_into_browser_settings(tmp_path: Pa
     asyncio.run(module.stop())
 
 
-def test_browser_settings_fall_back_to_the_original_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_browser_settings_default_to_the_apps_own_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(type(CHROMIUM_EDGE), "detect_executable", lambda self: "edge.exe")
 
@@ -86,10 +86,49 @@ def test_browser_settings_fall_back_to_the_original_defaults(tmp_path: Path, mon
     assert browser_settings.default_browser_backend == "edge"
     assert browser_settings.attach_mode_default == "attach"
     assert browser_settings.browser_executable == "edge.exe"
-    assert browser_settings.artifact_dir == tmp_path / "desktop-browser-controller" / "artifacts"
-    assert browser_settings.user_data_root == tmp_path / "desktop-browser-controller" / "profiles"
-    expected_profile = tmp_path / "local" / "desktop-browser-controller" / "chrome-attachable-profile"
+    assert browser_settings.artifact_dir == tmp_path / "computer-controller" / "dbc" / "artifacts"
+    assert browser_settings.user_data_root == tmp_path / "computer-controller" / "dbc" / "profiles"
+    expected_profile = tmp_path / "local" / "computer-controller" / "dbc" / "chrome-attachable-profile"
     assert browser_settings.chrome_attach_profile_dir == expected_profile
+
+
+def test_started_dbc_attaches_on_the_apps_own_debug_ports_and_stop_restores_the_core(tmp_path: Path) -> None:
+    original_edge = BACKENDS["edge"]
+    original_chrome = BACKENDS["chrome"]
+    environment = {"DBC_BROWSER_EXECUTABLE": FAKE_BROWSER_EXECUTABLE, "DBC_ARTIFACT_DIR": str(tmp_path / "a"),
+                   "DBC_USER_DATA_ROOT": str(tmp_path / "p"), "DBC_CHROME_ATTACH_PROFILE_DIR": str(tmp_path / "c")}
+    module = DbcModule(read_environment=lambda prefix: environment if prefix == "DBC_" else {},
+                       create_manager=RecordingManager)
+
+    asyncio.run(module.start(build_dbc_settings()))
+    started_edge = get_browser_backend("edge")
+    started_chrome = get_browser_backend("chrome")
+    asyncio.run(module.stop())
+
+    assert (started_edge.default_debug_port, started_chrome.default_debug_port) == (9335, 9336)
+    assert started_edge.process_image == original_edge.process_image
+    assert BACKENDS["edge"] is original_edge
+    assert BACKENDS["chrome"] is original_chrome
+    assert (original_edge.default_debug_port, original_chrome.default_debug_port) == (9334, 9333)
+
+
+def test_a_failed_start_leaves_the_core_debug_ports_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original_edge = BACKENDS["edge"]
+
+    def refuse(settings: Any) -> RecordingManager:
+        raise RuntimeError("no manager")
+
+    module = DbcModule(read_environment=lambda prefix: {"DBC_BROWSER_EXECUTABLE": FAKE_BROWSER_EXECUTABLE,
+                                                        "DBC_ARTIFACT_DIR": str(tmp_path / "a"),
+                                                        "DBC_USER_DATA_ROOT": str(tmp_path / "p"),
+                                                        "DBC_CHROME_ATTACH_PROFILE_DIR": str(tmp_path / "c")}
+                       if prefix == "DBC_" else {}, create_manager=refuse)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(module.start(build_dbc_settings()))
+    asyncio.run(module.stop())
+
+    assert BACKENDS["edge"] is original_edge
 
 
 def test_start_fails_loudly_when_no_browser_is_installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

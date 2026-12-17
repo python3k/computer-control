@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import re
@@ -16,7 +17,7 @@ from fastapi.requests import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware import Middleware
 
-from ..modules.dbc.backends import get_browser_backend
+from ..modules.dbc.backends import BACKENDS, BrowserBackend, get_browser_backend
 from ..modules.dbc.browser import INVALID_URL_MESSAGE, BrowserSessionManager
 from ..modules.dbc.config import ControllerSettings as BrowserSettings
 from ..modules.dbc.errors import ControllerError
@@ -62,7 +63,9 @@ type ReadOperation = Callable[[Any], Awaitable[Any]]
 SERVICE_NAME = "desktop-browser-controller"
 ENVIRONMENT_PREFIX = "DBC_"
 LOCAL_APP_DATA = "LOCALAPPDATA"
-DBC_FOLDER_NAME = "desktop-browser-controller"
+APP_FOLDER_NAME = "computer-controller"
+DBC_FOLDER_NAME = "dbc"
+APP_DEBUG_PORTS: Mapping[str, int] = {"edge": 9335, "chrome": 9336}
 OPEN_URL_INVALID_URL_NEXT_ACTION = "Retry with a fully qualified URL including https:// scheme"
 INVALID_SESSION_ID_MESSAGE = "session_id must be an opaque URL-safe identifier suitable for path transport."
 MAX_LOG_DEPTH = 5
@@ -85,11 +88,11 @@ def read_folder(environment: Mapping[str, str], name: str, default: Path) -> Pat
 def build_browser_settings(
     settings: ControllerSettings, environment: Mapping[str, str], local_app_data: str | None
 ) -> BrowserSettings:
-    temp_root = Path(tempfile.gettempdir()) / DBC_FOLDER_NAME
+    temp_root = Path(tempfile.gettempdir()) / APP_FOLDER_NAME / DBC_FOLDER_NAME
     backend_name = environment.get("DBC_DEFAULT_BROWSER_BACKEND", environment.get("DBC_DEFAULT_BROWSER_TYPE", "edge")).lower()
     backend = get_browser_backend(backend_name)
     executable = environment.get("DBC_BROWSER_EXECUTABLE") or backend.detect_executable()
-    attach_profile_root = Path(local_app_data or tempfile.gettempdir()) / DBC_FOLDER_NAME
+    attach_profile_root = Path(local_app_data or tempfile.gettempdir()) / APP_FOLDER_NAME / DBC_FOLDER_NAME
     return BrowserSettings(
         host=settings.host,
         port=settings.port,
@@ -106,6 +109,17 @@ def build_browser_settings(
         ),
         bind_localhost_only=True,
     )
+
+
+def move_core_backends_to_app_ports() -> dict[str, BrowserBackend]:
+    originals = {name: BACKENDS[name] for name in APP_DEBUG_PORTS}
+    for name, port in APP_DEBUG_PORTS.items():
+        BACKENDS[name] = dataclasses.replace(originals[name], default_debug_port=port)
+    return originals
+
+
+def restore_core_backends(originals: Mapping[str, BrowserBackend]) -> None:
+    BACKENDS.update(originals)
 
 
 def now_utc() -> datetime:
@@ -480,6 +494,7 @@ class DbcModule:
         self._create_manager = create_manager
         self._calls: SessionCalls | None = None
         self._browser_settings: BrowserSettings | None = None
+        self._original_backends: dict[str, BrowserBackend] | None = None
         self.exception_handlers: Mapping[type[Exception], ExceptionHandler] = {
             RequestValidationError: answer_request_validation_error,
         }
@@ -518,6 +533,7 @@ class DbcModule:
         local_app_data_environment = self._read_environment(LOCAL_APP_DATA)
         local_app_data = local_app_data_environment.get(LOCAL_APP_DATA)
         browser_settings = build_browser_settings(settings, environment, local_app_data)
+        self._original_backends = move_core_backends_to_app_ports()
         manager = self._create_manager(browser_settings)
         self._browser_settings = browser_settings
         self._calls = SessionCalls(manager)
@@ -530,5 +546,14 @@ class DbcModule:
     async def stop(self) -> None:
         calls = self._calls
         self._calls = None
-        if calls is not None:
-            await calls.manager.shutdown()
+        try:
+            if calls is not None:
+                await calls.manager.shutdown()
+        finally:
+            self._restore_core_backends()
+
+    def _restore_core_backends(self) -> None:
+        original_backends = self._original_backends
+        self._original_backends = None
+        if original_backends is not None:
+            restore_core_backends(original_backends)
