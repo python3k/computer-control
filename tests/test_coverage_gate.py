@@ -16,12 +16,12 @@ def build_file_report(covered_lines: int, statements: int, covered_branches: int
 def test_skeleton_files_and_contract_are_gated_together():
     report = {"files": {
         "computer_controller/app.py": build_file_report(9, 10, 4, 4),
-        "computer_controller\\api\\contract.py": build_file_report(5, 6),
+        "computer_controller\\api\\contract.py": build_file_report(6, 6),
     }}
 
     results = evaluate_coverage(report)
 
-    assert results == [ScopeResult("skeleton", 18, 20, 90.0)]
+    assert results == [ScopeResult("skeleton", 19, 20, 95.0)]
     assert results[0].passed
 
 

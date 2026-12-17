@@ -31,7 +31,7 @@ def test_module_failing_to_stop_is_logged_and_others_still_stop(tmp_path):
 def test_registry_holds_the_ported_modules_in_start_order():
     names = [module.name for module in registered_modules()]
 
-    assert names == ["vc", "dc", "uiac"]
+    assert names == ["vc", "dc", "uiac", "dbc"]
 
 
 def test_bearer_mode_without_token_refuses_module_requests(tmp_path):
@@ -41,7 +41,7 @@ def test_bearer_mode_without_token_refuses_module_requests(tmp_path):
     app = create_app(settings, [FakeModule("dbc", [], requires_auth=True)])
 
     with TestClient(app) as client:
-        reply = client.get("/dbc/health")
+        reply = client.get("/dbc/items/1")
 
     assert reply.status_code == 500
 

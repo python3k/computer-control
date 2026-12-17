@@ -14,6 +14,7 @@ dependencies = [
   "pydantic",
   "uiautomation>=2.0.29",
   "uvicorn",
+  "websockets",
 ]
 
 [project.optional-dependencies]

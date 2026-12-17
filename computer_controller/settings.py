@@ -23,7 +23,7 @@ class ControllerSettings:
         return cls(
             host=os.getenv("COMPUTER_CONTROLLER_HOST", "127.0.0.1"),
             port=int(os.getenv("COMPUTER_CONTROLLER_PORT", "8890")),
-            auth_mode=os.getenv("COMPUTER_CONTROLLER_AUTH_MODE", default_auth_mode).lower(),
+            auth_mode=default_auth_mode,
             bearer_token=bearer_token,
             log_dir=Path(os.getenv("COMPUTER_CONTROLLER_LOG_DIR", "logs")),
         )

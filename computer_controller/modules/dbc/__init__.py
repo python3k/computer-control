@@ -1,0 +1,1 @@
+"""Desktop browser controller package."""

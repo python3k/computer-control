@@ -5,8 +5,7 @@ from typing import Any
 
 PACKAGE = "computer_controller"
 SKELETON_API_FILES = ("__init__.py", "contract.py")
-# Provisional: thresholds until the user confirms them (HUMAN.md F7_COVERAGE_THRESHOLDS).
-SKELETON_MINIMUM = 90.0
+SKELETON_MINIMUM = 95.0
 ADAPTER_MINIMUM = 80.0
 
 

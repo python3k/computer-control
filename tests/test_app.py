@@ -77,19 +77,28 @@ def test_module_log_lines_go_to_module_file_and_prefixed_console(tmp_path, capsy
 
 
 def test_auth_is_enforced_only_on_modules_that_declare_it(tmp_path):
-    modules = [FakeModule("dbc", [], requires_auth=True), FakeModule("dc", [])]
+    modules = [FakeModule("vc", []), FakeModule("dbc", [], requires_auth=True)]
     app = create_app(build_settings(tmp_path, bearer_token="secret"), modules)
 
     with TestClient(app) as client:
-        missing_token_reply = client.get("/dbc/health")
-        valid_token_reply = client.get("/dbc/health", headers={"Authorization": "Bearer secret"})
-        open_module_reply = client.get("/dc/health")
-        root_health_reply = client.get("/health")
+        missing_token_reply = client.get("/dbc/items/1")
+        valid_token_reply = client.get("/dbc/items/1", headers={"Authorization": "Bearer secret"})
+        open_module_reply = client.get("/vc/items/1")
 
     assert missing_token_reply.status_code == 401
     assert valid_token_reply.status_code == 200
     assert open_module_reply.status_code == 200
-    assert root_health_reply.status_code == 200
+
+
+def test_module_health_answers_without_a_token_when_auth_is_on(tmp_path):
+    modules = [FakeModule("dbc", [], requires_auth=True)]
+    app = create_app(build_settings(tmp_path, bearer_token="secret"), modules)
+
+    with TestClient(app) as client:
+        reply = client.get("/dbc/health")
+
+    assert reply.status_code == 200
+    assert reply.json() == {"status": "ok", "service": "fake-dbc"}
 
 
 def test_auth_is_off_when_no_token_is_configured(tmp_path):
@@ -102,7 +111,6 @@ def test_auth_is_off_when_no_token_is_configured(tmp_path):
 
 
 def test_auth_mode_defaults_to_bearer_only_when_token_is_set(monkeypatch):
-    monkeypatch.delenv("COMPUTER_CONTROLLER_AUTH_MODE", raising=False)
     monkeypatch.delenv("COMPUTER_CONTROLLER_TOKEN", raising=False)
     settings_without_token = ControllerSettings.from_env()
     monkeypatch.setenv("COMPUTER_CONTROLLER_TOKEN", "secret")
@@ -111,6 +119,15 @@ def test_auth_mode_defaults_to_bearer_only_when_token_is_set(monkeypatch):
     assert settings_without_token.auth_mode == "disabled"
     assert settings_with_token.auth_mode == "bearer"
     assert settings_with_token.port == 8890
+
+
+def test_auth_follows_the_token_alone(monkeypatch):
+    monkeypatch.delenv("COMPUTER_CONTROLLER_TOKEN", raising=False)
+    monkeypatch.setenv("COMPUTER_CONTROLLER_AUTH_MODE", "bearer")
+
+    settings = ControllerSettings.from_env()
+
+    assert settings.auth_mode == "disabled"
 
 
 def test_app_has_no_shutdown_route(tmp_path):

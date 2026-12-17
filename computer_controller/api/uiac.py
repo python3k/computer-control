@@ -8,13 +8,12 @@ from time import monotonic
 from typing import Any, TypeVar
 
 import comtypes
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter
 from fastapi.exceptions import RequestValidationError
 from fastapi.requests import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware import Middleware
 
-from ..auth import verify_auth
 from ..modules.uiac import actions, capture, focus, uia, watch, win32, windowing
 from ..modules.uiac.elements import (
     describe,
@@ -387,19 +386,11 @@ def add_wait_routes(router: APIRouter, module: UiacModule) -> None:
             await asyncio.sleep(request.poll_interval_ms / 1000)
 
 
-def build_protected_router(settings: ControllerSettings) -> APIRouter:
-    async def require_auth(authorization: str | None = Header(default=None)) -> None:
-        verify_auth(settings, authorization)
-
-    return APIRouter(dependencies=[Depends(require_auth)])
-
-
 class UiacModule:
     name = "uiac"
     label = "UIAC"
     prefix = "/uiac"
-    # Provisional: auth is applied per route (not via requires_auth) so /uiac/health stays open as in the original, until the user settles health exemption in the skeleton.
-    requires_auth = False
+    requires_auth = True
 
     def __init__(self, read_environment: Callable[[str], Mapping[str, str]] = read_environment_with_prefix) -> None:
         self._read_environment = read_environment
@@ -424,12 +415,10 @@ class UiacModule:
         async def health() -> HealthResponse:
             return HealthResponse(ok=True, service=SERVICE_NAME)
 
-        protected = build_protected_router(settings)
-        add_discovery_routes(protected, self)
-        add_element_action_routes(protected, self)
-        add_window_routes(protected, self)
-        add_wait_routes(protected, self)
-        router.include_router(protected)
+        add_discovery_routes(router, self)
+        add_element_action_routes(router, self)
+        add_window_routes(router, self)
+        add_wait_routes(router, self)
         return router
 
     async def start(self, settings: ControllerSettings) -> None:
