@@ -180,8 +180,16 @@ primary monitor as screen 1.
 | `POST /listen` | `{"timeout_s": 30}` (up to 600), optional | `outcome`; when it is `"turn"` also `text`, `unclear`, `ended`, `audio_s`, `transcribe_s` |
 
 - Voice is off after every start of the app until `POST /start` or `POST /toggle {"on": true}`.
-- The microphone key (`keys.microphone` in `computer-controller.json`) mutes and unmutes the microphone inside a
+- The microphone key (`keys.microphone` in `computer-controller.json`, by default Scroll Lock, Fn+S on this laptop) mutes and unmutes the microphone inside a
   call; `GET /status` `voice_key` names it (`null` when none is set). `ptt_key` is always `null`.
+- The pause that ends a spoken turn is `voice.end_of_turn_pause_s` in `computer-controller.json` (1.0 s in the
+  shipped file).
+- The speech-to-text model is `voice.speech_to_text_model` in `computer-controller.json`: the name of a folder
+  under `models\vc\speech-to-text\` (`tiny` when missing). A change takes effect at the next start of the app; a
+  folder that does not exist shows as a speech-to-text error in `GET /status`.
+- After `voice.auto_mute_after_s` in `computer-controller.json` (one hour, 3600 s, in the shipped file and when
+  missing) with the microphone open and no listen, turn or speech, VC mutes the call just as the microphone key does
+  (`off_reason` `key`); the key unmutes it, and a muted call never ends on its own. This is for privacy: if the user forgets the microphone is on, it does not keep listening and recording unnoticed.
 - **Failure body:** `{"ok": false, "error": {"code", "message", "details"}}`. Codes: `VOICE_OFF`,
   `MIC_NOT_AVAILABLE`, `TRANSCRIPTION_FAILED`, `ENGINE_NOT_READY`, `INVALID_REQUEST` (HTTP `422`),
   `CONTROLLER_INTERNAL_ERROR`.

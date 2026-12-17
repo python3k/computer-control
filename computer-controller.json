@@ -1,1 +1,1 @@
-{"port": 8890, "keys": {"microphone": "0xDE", "camera": "shift+0xDE"}}
+{"port": 8890, "keys": {"microphone": "scrolllock", "camera": "shift+0xDE"}, "voice": {"end_of_turn_pause_s": 1.0, "speech_to_text_model": "base", "auto_mute_after_s": 3600}}

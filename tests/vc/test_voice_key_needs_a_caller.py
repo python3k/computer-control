@@ -60,27 +60,22 @@ def test_a_press_after_a_toggle_off_leaves_the_voice_off_and_the_microphone_clos
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
 @pytest.mark.parametrize("key", [FakeKey()], indirect=True)
 @pytest.mark.parametrize("microphone", [real_time_microphone()], indirect=True)
-def test_a_press_after_the_idle_end_leaves_the_voice_off_and_the_microphone_closed(client: TestClient, key: FakeKey, microphone: FakeMicrophoneOpener) -> None:
+def test_a_press_after_the_auto_mute_unmutes_the_call(client: TestClient, key: FakeKey, microphone: FakeMicrophoneOpener) -> None:
     client.post("/start")
     wait_until(lambda: bool(microphone.opened))
     wait_until(lambda: status(client)["toggle_on"] is False)
     assert microphone.current.closed.wait(2)
 
-    tap_and_settle(key)
+    key.tap()
+    wait_until(lambda: len(microphone.opened) == 2)
 
-    after_press = status(client)
-    assert after_press["toggle_on"] is False
-    assert after_press["enabled_by_caller"] is False
-    assert after_press["off_reason"] == "idle"
-    assert after_press["microphone"]["open"] is False
-    assert len(microphone.opened) == 1
-    assert key.light_on is False
+    assert status(client)["enabled_by_caller"] is True
 
 
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
 @pytest.mark.parametrize("key", [FakeKey()], indirect=True)
 @pytest.mark.parametrize("microphone", [real_time_microphone()], indirect=True)
-def test_a_toggle_on_after_the_idle_end_lets_the_key_mute_again(client: TestClient, key: FakeKey) -> None:
+def test_a_toggle_on_after_the_auto_mute_lets_the_key_mute_again(client: TestClient, key: FakeKey) -> None:
     client.post("/start")
     wait_until(lambda: status(client)["toggle_on"] is False)
 

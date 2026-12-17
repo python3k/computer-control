@@ -12,6 +12,12 @@ _LOCALHOST_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 KEYS_SECTION = "keys"
 KEY_PURPOSES = ("microphone", "camera")
 SHIFT_QUALIFIER = "shift+"
+VOICE_SECTION = "voice"
+END_OF_TURN_PAUSE_ENTRY = "end_of_turn_pause_s"
+SPEECH_TO_TEXT_MODEL_ENTRY = "speech_to_text_model"
+AUTO_MUTE_AFTER_ENTRY = "auto_mute_after_s"
+DEFAULT_AUTO_MUTE_AFTER_S = 3600.0
+_FOLDER_NAME_FORBIDDEN = frozenset("/\\:")
 
 
 @dataclass(slots=True, frozen=True)
@@ -76,6 +82,52 @@ def read_configured_port(config_file: Path) -> int:
     return port
 
 
+def _read_voice_section(config_file: Path) -> dict[str, object]:
+    config = _read_config(config_file)
+    if not isinstance(config, dict) or VOICE_SECTION not in config:
+        return {}
+    section = config[VOICE_SECTION]
+    if not isinstance(section, dict):
+        raise ValueError(f"{config_file}: '{VOICE_SECTION}' must be an object such as {{'{END_OF_TURN_PAUSE_ENTRY}': 1.0}}, got {section!r}")
+    return section
+
+
+def read_configured_speech_to_text_model(config_file: Path) -> str | None:
+    section = _read_voice_section(config_file)
+    if SPEECH_TO_TEXT_MODEL_ENTRY not in section:
+        return None
+    name = section[SPEECH_TO_TEXT_MODEL_ENTRY]
+    if not isinstance(name, str) or not _is_plain_folder_name(name):
+        raise ValueError(f"{config_file}: '{VOICE_SECTION}.{SPEECH_TO_TEXT_MODEL_ENTRY}' must be a plain folder name such as 'base', got {name!r}")
+    return name
+
+
+def _is_plain_folder_name(name: str) -> bool:
+    if not name.strip() or name in (".", ".."):
+        return False
+    return not any(character in _FOLDER_NAME_FORBIDDEN for character in name)
+
+
+def read_configured_auto_mute_after_s(config_file: Path) -> float:
+    section = _read_voice_section(config_file)
+    if AUTO_MUTE_AFTER_ENTRY not in section:
+        return DEFAULT_AUTO_MUTE_AFTER_S
+    after_s = section[AUTO_MUTE_AFTER_ENTRY]
+    if isinstance(after_s, bool) or not isinstance(after_s, (int, float)) or not after_s > 0:
+        raise ValueError(f"{config_file}: '{VOICE_SECTION}.{AUTO_MUTE_AFTER_ENTRY}' must be a number of seconds above 0, got {after_s!r}")
+    return float(after_s)
+
+
+def read_configured_end_of_turn_pause(config_file: Path) -> float | None:
+    section = _read_voice_section(config_file)
+    if END_OF_TURN_PAUSE_ENTRY not in section:
+        return None
+    pause_s = section[END_OF_TURN_PAUSE_ENTRY]
+    if isinstance(pause_s, bool) or not isinstance(pause_s, (int, float)) or not pause_s > 0:
+        raise ValueError(f"{config_file}: '{VOICE_SECTION}.{END_OF_TURN_PAUSE_ENTRY}' must be a number of seconds above 0, got {pause_s!r}")
+    return float(pause_s)
+
+
 @dataclass(slots=True, frozen=True)
 class ControllerSettings:
     host: str
@@ -84,6 +136,9 @@ class ControllerSettings:
     bearer_token: str | None
     log_dir: Path
     keys: dict[str, ConfiguredKey] = field(default_factory=dict)
+    end_of_turn_pause_s: float | None = None
+    speech_to_text_model: str | None = None
+    auto_mute_after_s: float = DEFAULT_AUTO_MUTE_AFTER_S
 
     @classmethod
     def from_env(cls) -> "ControllerSettings":
@@ -91,6 +146,9 @@ class ControllerSettings:
         default_auth_mode = "bearer" if bearer_token else "disabled"
         port = read_configured_port(CONFIG_FILE)
         keys = read_configured_keys(CONFIG_FILE)
+        end_of_turn_pause_s = read_configured_end_of_turn_pause(CONFIG_FILE)
+        speech_to_text_model = read_configured_speech_to_text_model(CONFIG_FILE)
+        auto_mute_after_s = read_configured_auto_mute_after_s(CONFIG_FILE)
         return cls(
             host=os.getenv("COMPUTER_CONTROLLER_HOST", "127.0.0.1"),
             port=port,
@@ -98,6 +156,9 @@ class ControllerSettings:
             bearer_token=bearer_token,
             log_dir=Path(os.getenv("COMPUTER_CONTROLLER_LOG_DIR", "logs")),
             keys=keys,
+            end_of_turn_pause_s=end_of_turn_pause_s,
+            speech_to_text_model=speech_to_text_model,
+            auto_mute_after_s=auto_mute_after_s,
         )
 
     def require_allowed_bind(self) -> None:

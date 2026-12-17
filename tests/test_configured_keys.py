@@ -76,9 +76,9 @@ def test_a_key_names_its_setting_with_the_file_and_the_key(tmp_path: Path) -> No
     assert key.setting_name() == f"{config_file}: 'keys.camera'"
 
 
-def test_the_repo_config_binds_the_microphone_to_the_key_left_of_1_and_the_camera_to_it_with_shift() -> None:
+def test_the_repo_config_binds_the_microphone_to_scroll_lock_and_the_camera_to_the_key_left_of_1_with_shift() -> None:
     keys = read_configured_keys(CONFIG_FILE)
 
-    assert (keys["microphone"].key, keys["microphone"].with_shift) == ("0xDE", False)
+    assert (keys["microphone"].key, keys["microphone"].with_shift) == ("scrolllock", False)
     assert (keys["camera"].key, keys["camera"].with_shift) == ("0xDE", True)
     assert read_configured_port(CONFIG_FILE) == 8890

@@ -28,25 +28,25 @@ def voice_on(client: TestClient) -> bool:
 
 
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
-def test_with_no_activity_the_voice_switches_off_by_itself_and_the_microphone_closes(client: TestClient, microphone: FakeMicrophoneOpener) -> None:
+def test_with_no_activity_the_call_auto_mutes_and_the_microphone_closes(client: TestClient, microphone: FakeMicrophoneOpener) -> None:
     start_when_ready(client)
     wait_until(lambda: bool(microphone.opened))
 
     wait_until(lambda: voice_on(client) is False)
     body = listen(client)
-    said = client.post("/say", json={"text": "Hello"}).json()
     status = client.get("/status").json()
 
     assert microphone.current.closed.wait(2)
     assert status["listening"] is False
     assert status["state"] == "off"
+    assert status["off_reason"] == "key"
+    assert status["enabled_by_caller"] is True
     assert body == {"ok": True, "outcome": "muted"}
-    assert said["error"]["code"] == "VOICE_OFF"
 
 
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
 @pytest.mark.parametrize("microphone", [FakeMicrophoneOpener(ONE_TURN)], indirect=True)
-def test_the_idle_end_keeps_the_unread_turns_as_a_toggle_off_does(client: TestClient, whisper: FakeWhisperLoader) -> None:
+def test_the_auto_mute_keeps_the_unread_turns(client: TestClient, whisper: FakeWhisperLoader) -> None:
     start_when_ready(client)
     wait_until(lambda: whisper.pipeline is not None and whisper.pipeline.finished == 1)
 

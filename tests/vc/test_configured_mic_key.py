@@ -175,3 +175,24 @@ def test_a_start_names_the_only_mode_and_status_shows_no_push_to_talk_key(keyed_
     assert started["mode"] == "continuous"
     assert status["mode"] == "continuous"
     assert status["ptt_key"] is None
+
+
+SCROLL_LOCK = 0x91
+SCROLL_LOCK_MICROPHONE = ConfiguredKey(purpose="microphone", key="scrolllock", with_shift=False, config_file=CONFIG_FILE)
+
+
+@pytest.mark.parametrize("configured_keys", [{"microphone": SCROLL_LOCK_MICROPHONE, "camera": CAMERA}], indirect=True)
+def test_a_configured_scroll_lock_microphone_key_shows_the_microphone_state_on_its_light(keyed_client: TestClient, keyboard: FakeKeyboard) -> None:
+    keyed_client.post("/start")
+    scroll_lock = keyboard.keys[SCROLL_LOCK]
+    light_when_open = scroll_lock.light_on
+
+    scroll_lock.tap()
+    wait_until(lambda: toggle_on(keyed_client) is False)
+    time.sleep(GESTURE_SETTLE_S)
+    status = keyed_client.get("/status").json()
+
+    assert light_when_open is True
+    assert scroll_lock.light_on is False
+    assert status["voice_key"]["name"] == "scrolllock"
+    assert status["voice_key"]["light"] is False

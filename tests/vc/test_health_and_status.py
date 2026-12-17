@@ -209,7 +209,7 @@ def test_default_model_folder_is_the_repos_models_vc_folder(monkeypatch: pytest.
 
     settings = build_vc_settings(build_app_settings())
 
-    assert settings.model_dir == APP_REPO_DIR / "models" / "vc" / "speech-to-text"
+    assert settings.model_dir == APP_REPO_DIR / "models" / "vc" / "speech-to-text" / "tiny"
     assert settings.speech_detector_dir == APP_REPO_DIR / "models" / "vc" / "speech-detector"
     assert (APP_REPO_DIR / "pyproject.toml").is_file()
 
@@ -232,8 +232,81 @@ def test_host_and_port_come_from_computer_controller(monkeypatch: pytest.MonkeyP
     assert (settings.host, settings.port) == ("127.0.0.1", 8890)
 
 
-def build_app_settings() -> AppSettings:
-    return AppSettings(host="127.0.0.1", port=8890, auth_mode="disabled", bearer_token=None, log_dir=Path("logs"))
+def test_the_configured_end_of_turn_pause_reaches_vcs_settings() -> None:
+    app_settings = build_app_settings(end_of_turn_pause_s=1.0)
+
+    settings = build_vc_settings(app_settings)
+
+    assert settings.silence_s == 1.0
+
+
+def test_without_a_configured_pause_vc_keeps_its_own_default(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.delenv("VC_SILENCE_S", raising=False)
+    caplog.set_level("INFO", logger="computer_controller.api.vc")
+
+    settings = build_vc_settings(build_app_settings())
+
+    assert settings.silence_s == 3.0
+    assert "No 'voice.end_of_turn_pause_s' is configured" in caplog.text
+
+
+def test_the_configured_speech_to_text_model_names_the_folder_vc_loads(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.delenv("VC_MODEL_DIR", raising=False)
+    caplog.set_level("INFO", logger="computer_controller.api.vc")
+
+    settings = build_vc_settings(build_app_settings(speech_to_text_model="base"))
+
+    model_dir = APP_REPO_DIR / "models" / "vc" / "speech-to-text" / "base"
+    assert settings.model_dir == model_dir
+    assert str(model_dir) in caplog.text
+
+
+def test_a_configured_speech_to_text_model_with_no_folder_logs_the_folder_looked_for(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.delenv("VC_MODEL_DIR", raising=False)
+    caplog.set_level("INFO", logger="computer_controller.api.vc")
+
+    settings = build_vc_settings(build_app_settings(speech_to_text_model="no-such-model"))
+
+    model_dir = APP_REPO_DIR / "models" / "vc" / "speech-to-text" / "no-such-model"
+    assert settings.model_dir == model_dir
+    assert f"No speech-to-text model folder {model_dir}" in caplog.text
+
+
+def test_the_configured_model_wins_over_a_model_folder_set_by_vc_setting(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("VC_MODEL_DIR", str(tmp_path / "whisper"))
+
+    settings = build_vc_settings(build_app_settings(speech_to_text_model="base"))
+
+    assert settings.model_dir == APP_REPO_DIR / "models" / "vc" / "speech-to-text" / "base"
+
+
+def test_the_configured_auto_mute_time_wins_over_vc_idle_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VC_IDLE_S", "300")
+
+    settings = build_vc_settings(build_app_settings(auto_mute_after_s=90.0))
+
+    assert settings.idle_s == 90.0
+
+
+def test_without_a_configured_auto_mute_time_vc_auto_mutes_after_one_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VC_IDLE_S", "300")
+
+    settings = build_vc_settings(build_app_settings())
+
+    assert settings.idle_s == 3600.0
+
+
+def build_app_settings(end_of_turn_pause_s: float | None = None, speech_to_text_model: str | None = None, auto_mute_after_s: float = 3600.0) -> AppSettings:
+    return AppSettings(
+        host="127.0.0.1",
+        port=8890,
+        auth_mode="disabled",
+        bearer_token=None,
+        log_dir=Path("logs"),
+        end_of_turn_pause_s=end_of_turn_pause_s,
+        speech_to_text_model=speech_to_text_model,
+        auto_mute_after_s=auto_mute_after_s,
+    )
 
 
 def test_device_setting_is_upper_cased(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -75,12 +75,12 @@ def test_a_start_switches_the_light_on_and_a_second_start_presses_nothing(client
 
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
 @pytest.mark.parametrize("key", [FakeKey()], indirect=True)
-def test_the_idle_end_switches_the_light_off(client: TestClient, key: FakeKey) -> None:
+def test_the_auto_mute_switches_the_light_off(client: TestClient, key: FakeKey) -> None:
     client.post("/start")
 
     wait_until(lambda: status(client)["toggle_on"] is False)
 
-    assert status(client)["off_reason"] == "idle"
+    assert status(client)["off_reason"] == "key"
     assert key.light_on is False
 
 

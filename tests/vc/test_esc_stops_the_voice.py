@@ -9,7 +9,7 @@ from fake_key import FakeKey
 from fake_microphone import FakeMicrophoneOpener
 from fake_speech_worker import WORD_AUDIO_MS, FakeBehaviour, FakeWorkerLauncher
 from speech_calls import PAUSE_AFTER_WORDS, SENTENCE, say_in_background
-from test_key_mute_then_the_call_dies import spoken_lines, status
+from test_idle_auto_mute import spoken_lines, status
 from test_key_mute_keeps_the_voice import start_and_mute_with_the_key
 from test_voice_key_toggles_the_microphone import real_time_microphone
 from test_say import wait_for_command_count

@@ -6,9 +6,11 @@ import pytest
 
 from conftest import build_settings
 from sounds import SENTENCE_WAV, joined, quiet, read_wav
-from computer_controller.api.vc import MODULE_MODEL_DIR as DEFAULT_MODEL_DIR
+from computer_controller.api.vc import DEFAULT_SPEECH_TO_TEXT_MODEL, MODULE_MODEL_DIR
 from computer_controller.modules.vc.stt import SpeechToText
 from wait import wait_until
+
+DEFAULT_MODEL_DIR = MODULE_MODEL_DIR / DEFAULT_SPEECH_TO_TEXT_MODEL
 
 pytestmark = [
     pytest.mark.whisper,

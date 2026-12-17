@@ -44,8 +44,9 @@ To let the assistant listen, supply your own speech-to-text model. The repo ship
 - **Hardware:** an Intel Core Ultra processor with an NPU (the default, `VC_DEVICE=NPU`), or the CPU
   (`VC_DEVICE=CPU`). Other devices OpenVINO supports may work but are untested.
 - **Model:** a light speech-to-text model with the Whisper architecture, converted to OpenVINO IR (the format
-  OpenVINO GenAI loads), small enough for the NPU, in `models\vc\speech-to-text\` (or the folder
-  `VC_MODEL_DIR` names).
+  OpenVINO GenAI loads), small enough for the NPU, in its own folder under `models\vc\speech-to-text\`, for
+  example `models\vc\speech-to-text\tiny\`. `voice.speech_to_text_model` (see Settings) picks the folder, so
+  several models can sit side by side; `VC_MODEL_DIR`, when set, names a full folder path and wins over that setting.
 - **Optional speech detector:** a voice activity model in ONNX format, in `models\vc\speech-detector\` (or
   `VC_SPEECH_DETECTOR_DIR`); OpenVINO runs it on the CPU. It lets the assistant
   notice when you start talking while it speaks; without it, that goes by loudness alone.
@@ -81,17 +82,20 @@ assistant to do it, to get a skill or an instructions file of your own.
 
 ## Settings
 
-`computer-controller.json` in this folder holds the port and the keys, read once when the app starts:
+`computer-controller.json` in this folder holds the port, the keys and the voice settings, read once when the app starts:
 
 ```json
-{"port": 8890, "keys": {"microphone": "0xDE", "camera": "shift+0xDE"}}
+{"port": 8890, "keys": {"microphone": "scrolllock", "camera": "shift+0xDE"}, "voice": {"end_of_turn_pause_s": 1.0, "speech_to_text_model": "base", "auto_mute_after_s": 3600}}
 ```
 
 | Entry | Meaning |
 |---|---|
 | `port` | the port the app listens on (8890 when missing) |
-| `keys.microphone` | the key that switches VC's microphone on and off inside a voice call; `0xDE` is the ² key left of 1 |
-| `keys.camera` | the key that switches CC's camera mode on and off; `shift+0xDE` is ³, the same key with Shift |
+| `keys.microphone` | the key that switches VC's microphone on and off inside a voice call; `scrolllock` is Scroll Lock (Fn+S on this laptop's keyboard), whose light shows whether the microphone is open |
+| `keys.camera` | the key that switches CC's camera mode on and off; `shift+0xDE` is ³, the ² key left of 1 pressed with Shift |
+| `voice.end_of_turn_pause_s` | the seconds of quiet VC waits before it treats a spoken turn as finished; 1.0 in the shipped file, VC's own default of 3.0 when missing; a value that is not a number above 0 stops the app at start |
+| `voice.speech_to_text_model` | the name of the folder under `models\vc\speech-to-text\` VC loads its speech-to-text model from; `tiny` when missing; a value that is not a plain folder name (empty, or with `\`, `/` or `:`) stops the app at start; a name with no such folder leaves VC speaking but not listening, and `GET /vc/status` reports the speech-to-text error |
+| `voice.auto_mute_after_s` | the seconds a voice call may sit with the microphone open and nothing happening (no listen, no turn, no speech) before VC mutes it, just as the microphone key does; the key unmutes it, and a muted call never ends on its own. 3600 (one hour) in the shipped file and when missing; a value that is not a number above 0 stops the app at start. This is for privacy: if the user forgets the microphone is on, it does not keep listening and recording unnoticed. |
 
 A key is a key name the modules know (for example `scrolllock`, `pause`, `f13`) or a virtual-key code such as
 `0xDE`, optionally prefixed with `shift+`. A key with `shift+` counts only while Shift is held, one without only

@@ -44,14 +44,14 @@ def test_a_toggle_off_is_reported_as_toggle_and_a_toggle_on_clears_it(client: Te
 
 
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
-def test_the_idle_end_is_reported_as_idle(client: TestClient, started: dict) -> None:
+def test_the_auto_mute_is_reported_as_key(client: TestClient, started: dict) -> None:
     wait_until(lambda: voice_on(client) is False)
 
-    assert off_reason(client) == "idle"
+    assert off_reason(client) == "key"
 
 
 @pytest.mark.parametrize("settings", [SHORT_IDLE], indirect=True)
-def test_a_users_own_off_after_the_idle_end_is_reported_as_toggle_not_idle(client: TestClient, started: dict) -> None:
+def test_a_users_own_off_after_the_auto_mute_is_reported_as_toggle(client: TestClient, started: dict) -> None:
     wait_until(lambda: voice_on(client) is False)
 
     client.post("/toggle", json={"on": False})

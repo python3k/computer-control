@@ -13,11 +13,10 @@ from fake_speech_worker import FakeBehaviour, FakeWorkerLauncher
 from fake_whisper import HEARD_TEXT, FakeWhisperBehaviour, FakeWhisperLoader
 from speech_calls import PAUSE_AFTER_WORDS, SENTENCE, say_in_background
 from test_idle import MID_TURN_S
-from test_key_mute_then_the_call_dies import ONE_SECOND_IDLE, spoken_lines, status
+from test_idle_auto_mute import spoken_lines, status
 from test_listen import ONE_TURN, REQUEST_ARRIVAL_S, listen, listen_in_background, wait_for_whisper
 from test_voice_key_toggles_the_microphone import real_time_microphone
 from test_say import wait_for_command_count
-from computer_controller.api.vc import CALL_ENDED_LINE
 from computer_controller.modules.vc.speech_in import AudioLoop
 from computer_controller.modules.vc.speech_out import SpeechOut
 from computer_controller.modules.vc.turns import FinishedTurn, TurnDetector
@@ -75,25 +74,6 @@ def test_say_after_a_key_mute_and_then_a_toggle_off_answers_voice_off(client: Te
     assert said["ok"] is False
     assert said["error"]["code"] == "VOICE_OFF"
     assert spoken_lines(launcher) == []
-
-
-@pytest.mark.parametrize("settings", [ONE_SECOND_IDLE], indirect=True)
-@pytest.mark.parametrize("key", [FakeKey()], indirect=True)
-@pytest.mark.parametrize("microphone", [real_time_microphone()], indirect=True)
-def test_say_after_the_idle_end_of_a_call_muted_by_the_key_answers_voice_off_and_one_already_past_its_check_is_held_back(client: TestClient, key: FakeKey, microphone: FakeMicrophoneOpener, launcher: FakeWorkerLauncher) -> None:
-    start_and_mute_with_the_key(client, key, microphone)
-    wait_until(lambda: status(client)["enabled_by_caller"] is False)
-    wait_until(lambda: CALL_ENDED_LINE in spoken_lines(launcher))
-    wait_until(lambda: status(client)["speaking"] is False)
-
-    said = client.post("/say", json={"text": "Hello"}).json()
-    past_its_check = client.app.state.speech_out.speak("Late answer")
-
-    assert said["ok"] is False
-    assert said["error"]["code"] == "VOICE_OFF"
-    assert past_its_check.outcome == "interrupted"
-    assert spoken_lines(launcher) == [CALL_ENDED_LINE]
-    assert status(client)["off_reason"] == "key"
 
 
 @pytest.mark.parametrize("key", [FakeKey()], indirect=True)

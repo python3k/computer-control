@@ -34,12 +34,9 @@ SERVICE_NAME = "voice-control"
 IDLE_CHECK_S = 1.0
 IDLE_CHECKS_PER_LIMIT = 4
 TURN_CHECK_S = 0.03
-# Provisional wording (Q16_KEY_MUTE_THEN_THE_CALL_DIES): the user asked for "the ending speech", not for this text.
-CALL_ENDED_LINE = "Voice call ended."
-# Provisional (R82_HUNG_SPEECH_WORKER_HOLDS_THE_SWITCH_LOCK): long enough for the line, short enough for a start waiting on it.
-CALL_ENDED_LINE_LIMIT_S = 3.0
 REPO_DIR = Path(__file__).resolve().parents[2]
 MODULE_MODEL_DIR = REPO_DIR / "models" / "vc" / "speech-to-text"
+DEFAULT_SPEECH_TO_TEXT_MODEL = "tiny"
 MODULE_SPEECH_DETECTOR_DIR = REPO_DIR / "models" / "vc" / "speech-detector"
 MICROPHONE_KEY = "microphone"
 LISTENING_MODE = "continuous"
@@ -120,7 +117,7 @@ class VoiceCall:
                 self._show_voice_on_the_light()
         if self._esc_key is not None:
             self._esc_key.start()
-        self._idle_checker = asyncio.create_task(self._switch_off_when_idle())
+        self._idle_checker = asyncio.create_task(self._mute_when_idle())
 
     async def shut_down(self) -> None:
         if self._idle_checker is not None:
@@ -279,33 +276,21 @@ class VoiceCall:
                 return None
             return await self._switch_voice(not self._voice.voice_on, "key")
 
-    async def _switch_off_if_idle(self) -> None:
+    async def _mute_if_idle(self) -> None:
         async with self._toggle_lock:
+            if not self._voice.voice_on:
+                return
             if not self._voice.idle_too_long(self._busy(), self._settings.idle_s):
                 return
-            if self._voice.voice_on:
-                logger.info("Voice switched off after %.0f s with no activity", self._settings.idle_s)
-                await self._switch_voice(False, "idle")
-                return
-            logger.info("The call muted by the voice key ended after %.0f s with no listen or say", self._settings.idle_s)
-            self._voice.end_muted_call()
-            self.speech.block_new_speech()
-            self._show_voice_on_the_light()
-            # Spoken while holding the lock, so no start can open the microphone and turn this line into a barge-in; its own short limit keeps that wait short.
-            await self._say_the_call_ended()
+            logger.info("The call auto-muted after %.0f s with the microphone open and no activity; the voice key unmutes it", self._settings.idle_s)
+            await self._switch_voice(False, "key")
 
-    async def _say_the_call_ended(self) -> None:
-        try:
-            await asyncio.to_thread(self.speech.speak_even_while_blocked, CALL_ENDED_LINE, CALL_ENDED_LINE_LIMIT_S)
-        except ControllerError as error:
-            logger.warning("The line saying the call ended could not be spoken: %s", error.message)
-
-    async def _switch_off_when_idle(self) -> None:
+    async def _mute_when_idle(self) -> None:
         check_every_s = min(IDLE_CHECK_S, self._settings.idle_s / IDLE_CHECKS_PER_LIMIT)
         while True:
             await asyncio.sleep(check_every_s)
             try:
-                await self._switch_off_if_idle()
+                await self._mute_if_idle()
             except Exception:
                 logger.exception("The idle check failed")
 
@@ -378,15 +363,34 @@ def _log_esc_failure(future: concurrent.futures.Future[None]) -> None:
 
 def build_vc_settings(app_settings: ControllerSettings) -> VcSettings:
     own_settings = VcSettings.from_env()
-    model_dir = MODULE_MODEL_DIR if own_settings.model_dir == DEFAULT_MODEL_DIR else own_settings.model_dir
+    model_dir = own_settings.model_dir
+    if app_settings.speech_to_text_model is not None or model_dir == DEFAULT_MODEL_DIR:
+        model_dir = choose_speech_to_text_model_dir(app_settings.speech_to_text_model)
     speech_detector_dir = MODULE_SPEECH_DETECTOR_DIR if own_settings.speech_detector_dir == DEFAULT_SPEECH_DETECTOR_DIR else own_settings.speech_detector_dir
+    silence_s = own_settings.silence_s
+    if app_settings.end_of_turn_pause_s is None:
+        logger.info("No 'voice.end_of_turn_pause_s' is configured; VC waits its own default of %.1f s before a turn ends", silence_s)
+    else:
+        silence_s = app_settings.end_of_turn_pause_s
     return dataclasses.replace(
         own_settings,
         host=app_settings.host,
         port=app_settings.port,
         model_dir=model_dir,
         speech_detector_dir=speech_detector_dir,
+        silence_s=silence_s,
+        idle_s=app_settings.auto_mute_after_s,
     )
+
+
+def choose_speech_to_text_model_dir(configured_model: str | None) -> Path:
+    model = DEFAULT_SPEECH_TO_TEXT_MODEL if configured_model is None else configured_model
+    model_dir = MODULE_MODEL_DIR / model
+    if model_dir.is_dir():
+        logger.info("VC loads the speech-to-text model from %s", model_dir)
+    else:
+        logger.warning("No speech-to-text model folder %s; /vc/status reports speech_to_text as failed", model_dir)
+    return model_dir
 
 
 def resolve_configured_voice_key(configured: ConfiguredKey) -> KeyName:
