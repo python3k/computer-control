@@ -14,7 +14,6 @@ from .logging_setup import configure_logging
 from .module_state import ModuleState
 from .prefix_dispatch import install_module_exception_handlers, install_module_middleware
 from .settings import ControllerSettings
-from .shutdown import build_shutdown_router
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +69,6 @@ def create_app(
         verify_auth(settings, authorization)
 
     app.include_router(build_health_router())
-    app.include_router(build_shutdown_router())
     for module in modules:
         module_router = module.build_router(settings)
         dependencies = [Depends(require_auth)] if module.requires_auth else []

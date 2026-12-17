@@ -16,7 +16,6 @@ def main() -> None:
     app = create_app(settings, modules)
     config = uvicorn.Config(app, host=settings.host, port=settings.port, log_config=None)
     server = uvicorn.Server(config)
-    app.state.server = server
     server.run()
 
 

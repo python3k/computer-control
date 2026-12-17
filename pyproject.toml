@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "One local FastAPI app bundling the desktop, browser, UI Automation, voice and camera controllers on one port."
 requires-python = ">=3.14"
 dependencies = [
+  "comtypes>=1.5.0",
   "fastapi",
   "mss>=9.0.1",
   "numpy>=2,<3",
@@ -11,6 +12,7 @@ dependencies = [
   "openvino-genai>=2026.4.1,<2027",
   "pillow>=10.0.0,<12",
   "pydantic",
+  "uiautomation>=2.0.29",
   "uvicorn",
 ]
 
@@ -37,6 +39,7 @@ addopts = "--cov --cov-report=term-missing --cov-report=json:coverage.json"
 markers = [
   "speech_worker: starts the real PowerShell speech worker with its sound sent nowhere",
   "speech_detector: runs the real speech detector (Silero VAD) from models/ on the CPU (skipped when the model file is missing)",
+  "e2e: uses the real mouse, keyboard or screen on this machine; skipped unless pytest runs with --e2e",
   "whisper: runs the real Whisper pipeline from models/ (skipped when the model folder is missing; device from VC_TEST_WHISPER_DEVICE, default CPU)",
 ]
 

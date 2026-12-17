@@ -10,13 +10,6 @@ from computer_controller.registry import registered_modules
 from .conftest import build_settings
 from .fake_module import FakeModule
 
-LOCAL_CLIENT = ("127.0.0.1", 50000)
-
-
-class StubServer:
-    def __init__(self) -> None:
-        self.should_exit = False
-
 
 class FailingStopModule(FakeModule):
     async def stop(self) -> None:
@@ -38,28 +31,7 @@ def test_module_failing_to_stop_is_logged_and_others_still_stop(tmp_path):
 def test_registry_holds_the_ported_modules_in_start_order():
     names = [module.name for module in registered_modules()]
 
-    assert names == ["vc", "dc"]
-
-
-def test_local_shutdown_asks_attached_server_to_exit(tmp_path):
-    app = create_app(build_settings(tmp_path), [])
-    server = StubServer()
-    app.state.server = server
-
-    with TestClient(app, client=LOCAL_CLIENT) as client:
-        reply = client.post("/shutdown")
-
-    assert reply.json() == {"ok": True, "action": "shutdown"}
-    assert server.should_exit
-
-
-def test_local_shutdown_without_attached_server_is_a_conflict(tmp_path):
-    app = create_app(build_settings(tmp_path), [])
-
-    with TestClient(app, client=LOCAL_CLIENT) as client:
-        reply = client.post("/shutdown")
-
-    assert reply.status_code == 409
+    assert names == ["vc", "dc", "uiac"]
 
 
 def test_bearer_mode_without_token_refuses_module_requests(tmp_path):

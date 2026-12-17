@@ -38,7 +38,7 @@ from ..modules.dc.models import (
 from ..modules.dc.snapshot.models import SnapshotRequest
 from ..modules.dc.snapshot.service import take_snapshot
 from ..modules.dc.sqlite_state_store import SQLiteStateStore
-from ..settings import ControllerSettings, read_environment_with_prefix
+from ..settings import ControllerSettings, hand_over_to_copied_code, read_environment_with_prefix
 from .contract import ExceptionHandler
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 SERVICE_NAME = "desktop-controller"
 CONTROLLER_VERSION = "0.1.0"
 ENVIRONMENT_PREFIX = "DESKTOP_CONTROLLER_"
+SNAPSHOT_ENVIRONMENT_PREFIX = "SNAPSHOTTER_"
+SNAPSHOT_SETTING_DEFAULTS = {"SNAPSHOTTER_DRAW_CURSOR": "0", "SNAPSHOTTER_STORAGE_DIR": "./run/snapshots"}
 HEALTH_PATH = "/dc/health"
 TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
 TAKEOVER_CHECK_OFF_WORDS = frozenset({"1", "true", "yes"})
@@ -59,6 +61,10 @@ class DcConfig:
     replay_ttl_seconds: int
     dry_run: bool
     takeover_check_disabled: bool
+
+
+def read_snapshot_settings(environment: Mapping[str, str]) -> dict[str, str]:
+    return {name: environment.get(name, default) for name, default in SNAPSHOT_SETTING_DEFAULTS.items()}
 
 
 def read_dc_config(environment: Mapping[str, str]) -> DcConfig:
@@ -970,8 +976,13 @@ class DcModule:
     prefix = "/dc"
     requires_auth = False
 
-    def __init__(self, read_environment: Callable[[str], Mapping[str, str]] = read_environment_with_prefix) -> None:
+    def __init__(
+        self,
+        read_environment: Callable[[str], Mapping[str, str]] = read_environment_with_prefix,
+        hand_over_settings: Callable[[Mapping[str, str]], None] = hand_over_to_copied_code,
+    ) -> None:
         self._read_environment = read_environment
+        self._hand_over_settings = hand_over_settings
         self._config: DcConfig | None = None
         self._store: SQLiteStateStore | None = None
         self.executor = DesktopExecutor()
@@ -1004,6 +1015,9 @@ class DcModule:
     async def start(self, settings: ControllerSettings) -> None:
         environment = self._read_environment(ENVIRONMENT_PREFIX)
         config = read_dc_config(environment)
+        snapshot_environment = self._read_environment(SNAPSHOT_ENVIRONMENT_PREFIX)
+        snapshot_settings = read_snapshot_settings(snapshot_environment)
+        self._hand_over_settings(snapshot_settings)
         self._store = SQLiteStateStore(db_path=config.sqlite_path, ttl_seconds=config.replay_ttl_seconds)
         self._config = config
         logger.info("DC state store at %s, dry run %s, auth mode %s", config.sqlite_path, config.dry_run, config.auth_mode)

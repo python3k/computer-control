@@ -89,7 +89,7 @@ def test_auth_bearer_mode_accepts_matching_token() -> None:
     assert resp.json()['actions']['moveMouse']['supported'] is True
 
 
-@pytest.mark.skip(reason="moves or clicks the real mouse")
+@pytest.mark.e2e
 def test_move_mouse_auto_accept_returns_structured_response() -> None:
     os.environ['DESKTOP_CONTROLLER_APPROVAL_MODE'] = 'auto_accept'
     os.environ['DESKTOP_CONTROLLER_DISABLE_TAKEOVER_CHECK'] = '1'
@@ -119,7 +119,7 @@ def test_move_mouse_auto_accept_returns_structured_response() -> None:
     assert set(body['details']['finalCursor'].keys()) == {'x', 'y'}
 
 
-@pytest.mark.skip(reason="moves or clicks the real mouse")
+@pytest.mark.e2e
 def test_mouse_click_allows_atomic_click_at_coordinates() -> None:
     os.environ['DESKTOP_CONTROLLER_APPROVAL_MODE'] = 'auto_accept'
     os.environ['DESKTOP_CONTROLLER_DISABLE_TAKEOVER_CHECK'] = '1'
@@ -300,7 +300,7 @@ def test_resolve_target_point_supports_relative_and_absolute_modes() -> None:
     assert (p_rel.x, p_rel.y) == (2000, -80)
 
 
-@pytest.mark.skip(reason="moves or clicks the real mouse")
+@pytest.mark.e2e
 def test_legacy_actions_array_request_is_accepted() -> None:
     os.environ['DESKTOP_CONTROLLER_APPROVAL_MODE'] = 'auto_accept'
     app = create_app()

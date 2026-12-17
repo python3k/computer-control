@@ -113,10 +113,10 @@ def test_auth_mode_defaults_to_bearer_only_when_token_is_set(monkeypatch):
     assert settings_with_token.port == 8890
 
 
-def test_shutdown_is_refused_from_non_local_client(tmp_path):
+def test_app_has_no_shutdown_route(tmp_path):
     app = create_app(build_settings(tmp_path), [])
 
     with TestClient(app) as client:
         reply = client.post("/shutdown")
 
-    assert reply.status_code == 403
+    assert reply.status_code == 404

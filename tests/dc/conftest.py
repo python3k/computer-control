@@ -26,6 +26,8 @@ DC_ENVIRONMENT_NAMES = (
     "DESKTOP_CONTROLLER_DISABLE_TAKEOVER_CHECK",
     "DESKTOP_CONTROLLER_DRY_RUN",
     "DESKTOP_CONTROLLER_ACTION_IDEMPOTENCY_TTL_SECONDS",
+    "SNAPSHOTTER_DRAW_CURSOR",
+    "SNAPSHOTTER_STORAGE_DIR",
 )
 
 
@@ -44,7 +46,9 @@ class InputBlockingUser32:
 
 
 @pytest.fixture(autouse=True)
-def block_real_desktop_input(monkeypatch: pytest.MonkeyPatch) -> None:
+def block_real_desktop_input(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.node.get_closest_marker("e2e") is not None:
+        return
     original_init = DesktopExecutor.__init__
 
     def init_with_blocked_input(self: DesktopExecutor) -> None:

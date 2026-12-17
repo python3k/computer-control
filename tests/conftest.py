@@ -60,3 +60,16 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
     for line in format_scope_results(scope_results):
         is_failure = line.startswith("FAIL")
         terminalreporter.write_line(line, red=is_failure, green=not is_failure)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--e2e", action="store_true", default=False, help="also run e2e tests, which use the real mouse, keyboard or screen")
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if config.getoption("--e2e"):
+        return
+    skip_e2e = pytest.mark.skip(reason="e2e test: uses the real mouse, keyboard or screen; run with --e2e")
+    for item in items:
+        if "e2e" in item.keywords:
+            item.add_marker(skip_e2e)
