@@ -25,14 +25,7 @@ def test_start_without_a_body_switches_the_voice_on_in_continuous_mode(client: T
     assert microphone.attempts == 1
 
 
-def test_start_in_push_to_talk(client: TestClient) -> None:
-    body = client.post("/start", json={"mode": "ptt"}).json()
-
-    assert body["mode"] == "ptt"
-    assert client.get("/status").json()["mode"] == "ptt"
-
-
-@pytest.mark.parametrize("body", [{"mode": "shout"}, {"mode": "ptt", "session_id": "x"}])
+@pytest.mark.parametrize("body", [{"mode": "shout"}, {"mode": "ptt"}, {"mode": "continuous", "session_id": "x"}])
 def test_start_rejects_an_unknown_mode_or_field(client: TestClient, body: dict) -> None:
     response = client.post("/start", json=body)
 

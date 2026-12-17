@@ -9,22 +9,23 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 from starlette.middleware import Middleware
 
 from ..modules.vc.config import DEFAULT_MODEL_DIR, DEFAULT_SPEECH_DETECTOR_DIR
 from ..modules.vc.config import ControllerSettings as VcSettings
 from ..modules.vc.errors import ControllerError
-from ..modules.vc.hotkey import ESC_KEY_CODE, EscKey, Gesture, KeyName, KeyState, VoiceKey, WindowsKeyState, resolve_ptt_key, resolve_voice_key
-from ..modules.vc.models import HealthResponse, ListenRequest, SayRequest, StartRequest, ToggleRequest, TurnMode
+from ..modules.vc.hotkey import ESC_KEY_CODE, EscKey, Gesture, KeyName, KeyState, VoiceKey, WindowsKeyState, resolve_voice_key
+from ..modules.vc.models import HealthResponse, ListenRequest, SayRequest, ToggleRequest
 from ..modules.vc.speech_in import HeardTurn, NoTurn, SpeechIn
 from ..modules.vc.speech_out import SpeechOut
 from ..modules.vc.voice_switch import OffReason, VoiceSwitch
-from ..settings import ControllerSettings
+from ..settings import ConfiguredKey, ControllerSettings
 from .contract import ExceptionHandler
 
 logger = logging.getLogger(__name__)
@@ -40,12 +41,52 @@ CALL_ENDED_LINE_LIMIT_S = 3.0
 REPO_DIR = Path(__file__).resolve().parents[2]
 MODULE_MODEL_DIR = REPO_DIR / "models" / "vc" / "speech-to-text"
 MODULE_SPEECH_DETECTOR_DIR = REPO_DIR / "models" / "vc" / "speech-detector"
+MICROPHONE_KEY = "microphone"
+LISTENING_MODE = "continuous"
+SHIFT_KEY_CODE = 0x10
+LOCK_KEY_CODES = frozenset({0x14, 0x90, 0x91})
+
+
+class StartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["continuous"] = LISTENING_MODE
+
+
+class ShiftQualifiedKeyState:
+    """Reads the key as down only while Shift is in the wanted position, so a key with and without Shift are two keys.
+
+    A key with no light reads its light as off and is never pressed: pressing it would type a character."""
+
+    def __init__(self, key: KeyState, shift: KeyState, with_shift: bool, has_light: bool) -> None:
+        self._key = key
+        self._shift = shift
+        self._with_shift = with_shift
+        self.has_light = has_light
+
+    def is_down(self) -> bool:
+        key_down = self._key.is_down()
+        shift_down = self._shift.is_down()
+        return key_down and shift_down == self._with_shift
+
+    def is_toggled_on(self) -> bool:
+        return self.has_light and self._key.is_toggled_on()
+
+    def press(self) -> None:
+        if self.has_light:
+            self._key.press()
+
+
+@dataclass(slots=True, frozen=True)
+class BoundKey:
+    state: KeyState
+    name: KeyName
+    has_light: bool
 
 
 @dataclass(slots=True, frozen=True)
 class KeyStates:
-    key_state: KeyState | None = None
-    talk_key_state: KeyState | None = None
+    voice_key: BoundKey | None = None
     esc_key_state: KeyState | None = None
 
 
@@ -58,16 +99,12 @@ class VoiceCall:
         self._toggle_lock = asyncio.Lock()
         self._event_loop: asyncio.AbstractEventLoop | None = None
         self._idle_checker: asyncio.Task[None] | None = None
-        self._talk_key_state = key_states.talk_key_state
         self._voice_key: VoiceKey | None = None
-        voice_key_name: KeyName | None = None
-        if key_states.key_state is not None:
-            voice_key_name = resolve_voice_key(settings.voice_key)
-            self._voice_key = VoiceKey(voice_key_name, key_states.key_state, self._on_key_gesture)
-        self._ptt_key_name: KeyName | None = None
-        if self._talk_key_state is not None:
-            self._ptt_key_name = resolve_ptt_key(settings.ptt_key, voice_key_name)
-            listening.use_talk_key(self._talk_key_state.is_down)
+        self._voice_key_has_light = False
+        bound_key = key_states.voice_key
+        if bound_key is not None:
+            self._voice_key = VoiceKey(bound_key.name, bound_key.state, self._on_key_gesture)
+            self._voice_key_has_light = bound_key.has_light
         self._esc_key: EscKey | None = None
         if key_states.esc_key_state is not None:
             self._esc_key = EscKey(key_states.esc_key_state, self._on_esc_press)
@@ -109,7 +146,7 @@ class VoiceCall:
             "mode": self._voice.mode,
             "idle_s": None if idle_s is None else round(idle_s, 1),
             "voice_key": None if self._voice_key is None else self._voice_key.status(),
-            "ptt_key": self._ptt_key_status(),
+            "ptt_key": None,
             "speaking": self.speech.speaking,
             "voice_worker": self.speech.worker_status(),
             **self.listening.status(),
@@ -117,7 +154,7 @@ class VoiceCall:
 
     async def start(self, request: StartRequest | None) -> dict[str, Any]:
         options = request or StartRequest()
-        took_over_a_voice = await self._start_voice(options.mode)
+        took_over_a_voice = await self._start_voice()
         if took_over_a_voice:
             logger.info("A start took over the voice")
             await self._silence_for_takeover()
@@ -190,11 +227,6 @@ class VoiceCall:
             return "speaking"
         return self.listening.activity() or "idle"
 
-    def _ptt_key_status(self) -> dict[str, Any] | None:
-        if self._ptt_key_name is None or self._talk_key_state is None:
-            return None
-        return {"name": self._ptt_key_name.name, "down": self._talk_key_state.is_down()}
-
     async def _silence_for_takeover(self) -> None:
         try:
             await self._block_and_stop("a start took over")
@@ -212,22 +244,11 @@ class VoiceCall:
         if stopped:
             logger.info("Stopped the voice: %s", reason)
 
-    def _vc_handles_the_voice_key(self) -> bool:
-        return self._voice.mode == "continuous"
-
     def _show_voice_on_the_light(self) -> None:
-        if not self._vc_handles_the_voice_key():
-            return
         self._set_the_light(self._voice.voice_on)
 
-    def _show_the_start_on_the_light(self, mode: TurnMode) -> None:
-        if mode == "ptt":
-            self._set_the_light(False)
-            return
-        self._show_voice_on_the_light()
-
     def _set_the_light(self, on: bool) -> None:
-        if self._voice_key is None:
+        if self._voice_key is None or not self._voice_key_has_light:
             return
         try:
             self._voice_key.show_on_light(on)
@@ -252,9 +273,6 @@ class VoiceCall:
 
     async def _flip_voice_for_the_key(self, gesture: Gesture) -> dict[str, Any] | None:
         async with self._toggle_lock:
-            if not self._vc_handles_the_voice_key():
-                logger.info("The voice key (%s) was pressed in push-to-talk mode; VC leaves the key and its light alone", gesture)
-                return None
             if not self._voice.enabled_by_caller:
                 self._show_voice_on_the_light()
                 logger.info("The voice key (%s) was pressed with no call started by POST /start or POST /toggle; the voice stays off", gesture)
@@ -291,12 +309,12 @@ class VoiceCall:
             except Exception:
                 logger.exception("The idle check failed")
 
-    async def _start_voice(self, mode: TurnMode) -> bool:
+    async def _start_voice(self) -> bool:
         async with self._toggle_lock:
             could_speak = self._voice.may_speak
-            was_on = self._voice.start(mode)
-            self._show_the_start_on_the_light(mode)
-            self.listening.take_over(mode)
+            was_on = self._voice.start(LISTENING_MODE)
+            self._show_voice_on_the_light()
+            self.listening.take_over(LISTENING_MODE)
             if not was_on:
                 self.speech.allow_new_speech()
         return could_speak
@@ -371,13 +389,34 @@ def build_vc_settings(app_settings: ControllerSettings) -> VcSettings:
     )
 
 
-def read_windows_keys(settings: VcSettings) -> KeyStates:
-    voice_key = resolve_voice_key(settings.voice_key)
-    ptt_key = resolve_ptt_key(settings.ptt_key, voice_key)
-    key_state = WindowsKeyState(voice_key.code)
-    talk_key_state = WindowsKeyState(ptt_key.code)
-    esc_key_state = WindowsKeyState(ESC_KEY_CODE)
-    return KeyStates(key_state=key_state, talk_key_state=talk_key_state, esc_key_state=esc_key_state)
+def resolve_configured_voice_key(configured: ConfiguredKey) -> KeyName:
+    try:
+        return resolve_voice_key(configured.key)
+    except ValueError as error:
+        raise ValueError(f"{configured.setting_name()} {configured.key!r}: {error}") from error
+
+
+def key_has_light(key: KeyName, with_shift: bool) -> bool:
+    return key.code in LOCK_KEY_CODES and not with_shift
+
+
+def bind_voice_key(configured: ConfiguredKey, open_key: Callable[[int], KeyState]) -> BoundKey:
+    name = resolve_configured_voice_key(configured)
+    has_light = key_has_light(name, configured.with_shift)
+    key_state = open_key(name.code)
+    shift_state = open_key(SHIFT_KEY_CODE)
+    qualified = ShiftQualifiedKeyState(key_state, shift_state, configured.with_shift, has_light)
+    return BoundKey(state=qualified, name=name, has_light=has_light)
+
+
+def read_windows_keys(
+    settings: VcSettings,
+    microphone_key: ConfiguredKey | None,
+    open_key: Callable[[int], KeyState] = WindowsKeyState,
+) -> KeyStates:
+    voice_key = None if microphone_key is None else bind_voice_key(microphone_key, open_key)
+    esc_key_state = open_key(ESC_KEY_CODE)
+    return KeyStates(voice_key=voice_key, esc_key_state=esc_key_state)
 
 
 def create_voice_call(settings: VcSettings, key_states: KeyStates) -> VoiceCall:
@@ -424,7 +463,7 @@ class VcModule:
     def __init__(
         self,
         build_settings: Callable[[ControllerSettings], VcSettings] = build_vc_settings,
-        read_keys: Callable[[VcSettings], KeyStates] = read_windows_keys,
+        read_keys: Callable[[VcSettings, ConfiguredKey | None], KeyStates] = read_windows_keys,
         create_call: Callable[[VcSettings, KeyStates], VoiceCall] = create_voice_call,
     ) -> None:
         self._build_settings = build_settings
@@ -473,7 +512,10 @@ class VcModule:
 
     async def start(self, settings: ControllerSettings) -> None:
         vc_settings = self._build_settings(settings)
-        key_states = self._read_keys(vc_settings)
+        microphone_key = settings.keys.get(MICROPHONE_KEY)
+        if microphone_key is None:
+            logger.info("No '%s' key is configured; the microphone has no key", MICROPHONE_KEY)
+        key_states = self._read_keys(vc_settings, microphone_key)
         call = self._create_call(vc_settings, key_states)
         await call.start_up()
         self._call = call

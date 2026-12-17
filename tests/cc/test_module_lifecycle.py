@@ -66,7 +66,7 @@ def test_a_worker_that_cannot_start_stops_the_app_with_cc_named_and_cleans_up(se
         raise OSError("no powershell")
 
     service = CameraService(settings, CameraWorker(settings, launch=refuse_to_launch), folder, None)
-    module = CcModule(build_settings=lambda app_settings: settings, read_key=lambda cc_settings: None,
+    module = CcModule(build_settings=lambda app_settings: settings, read_key=lambda cc_settings, configured_key: None,
                       create_service=lambda cc_settings, key: service)
     app = create_controller_app(build_app_settings(), [module])
 
@@ -90,7 +90,7 @@ def test_stop_kills_the_worker_and_removes_the_image_folder(settings: Controller
     launcher = FakeWorkerLauncher()
     folder = ImageFolder(settings.image_root, pid=TEST_PID, process_alive=lambda pid: False)
     service = CameraService(settings, CameraWorker(settings, launch=launcher), folder, None)
-    module = CcModule(build_settings=lambda app_settings: settings, read_key=lambda cc_settings: None,
+    module = CcModule(build_settings=lambda app_settings: settings, read_key=lambda cc_settings, configured_key: None,
                       create_service=lambda cc_settings, key: service)
     app = create_controller_app(build_app_settings(), [module])
 
@@ -105,7 +105,7 @@ def test_stop_kills_the_worker_and_removes_the_image_folder(settings: Controller
 def test_the_middleware_leaves_other_prefixes_alone(settings: ControllerSettings) -> None:
     service = CameraService(settings, CameraWorker(settings, launch=FakeWorkerLauncher()),
                             ImageFolder(settings.image_root, pid=TEST_PID, process_alive=lambda pid: False), None)
-    module = CcModule(build_settings=lambda app_settings: settings, read_key=lambda cc_settings: None,
+    module = CcModule(build_settings=lambda app_settings: settings, read_key=lambda cc_settings, configured_key: None,
                       create_service=lambda cc_settings, key: service)
     app = create_controller_app(build_app_settings(), [module])
 

@@ -53,11 +53,11 @@ def test_status_before_any_start_reports_the_voice_off_and_a_live_worker(client:
 
 
 def test_status_reports_the_mode_the_state_and_seconds_idle_at_top_level(client: TestClient) -> None:
-    client.post("/start", json={"mode": "ptt"})
+    client.post("/start")
 
     status = client.get("/status").json()
 
-    assert {"toggle_on": status["toggle_on"], "mode": status["mode"], "state": status["state"]} == {"toggle_on": True, "mode": "ptt", "state": "idle"}
+    assert {"toggle_on": status["toggle_on"], "mode": status["mode"], "state": status["state"]} == {"toggle_on": True, "mode": "continuous", "state": "idle"}
     assert 0.0 <= status["idle_s"] < 1.0
     assert "session" not in status
 

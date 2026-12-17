@@ -18,11 +18,11 @@ from fake_speech_detector import FakeSpeechScorerLoader  # noqa: E402
 from fake_speech_worker import FakeBehaviour, FakeWorkerLauncher  # noqa: E402
 from fake_whisper import FakeWhisperLoader  # noqa: E402
 from sounds import reset_random  # noqa: E402
-from computer_controller.api.vc import KeyStates, VcModule, VoiceCall  # noqa: E402
+from computer_controller.api.vc import BoundKey, KeyStates, VcModule, VoiceCall  # noqa: E402
 from computer_controller.app import create_app as create_controller_app  # noqa: E402
 from computer_controller.settings import ControllerSettings as AppSettings  # noqa: E402
 from computer_controller.modules.vc.config import ControllerSettings  # noqa: E402
-from computer_controller.modules.vc.hotkey import KeyState  # noqa: E402
+from computer_controller.modules.vc.hotkey import KeyName, KeyState  # noqa: E402
 from computer_controller.modules.vc.speech_detector import SpeechDetector  # noqa: E402
 from computer_controller.modules.vc.speech_in import SpeechIn  # noqa: E402
 from computer_controller.modules.vc.speech_out import SpeechOut  # noqa: E402
@@ -30,6 +30,7 @@ from computer_controller.modules.vc.stt import SpeechToText  # noqa: E402
 
 FAKE_MODEL_DIR = Path(__file__).resolve().parent / "data"
 VC_BASE_URL = "http://testserver/vc"
+CAPS_LOCK = KeyName(name="capslock", code=0x14)
 
 
 def create_app(
@@ -37,13 +38,13 @@ def create_app(
     speech_out: SpeechOut,
     speech_in: SpeechIn,
     key_state: KeyState | None = None,
-    talk_key_state: KeyState | None = None,
     esc_key_state: KeyState | None = None,
 ) -> FastAPI:
-    key_states = KeyStates(key_state=key_state, talk_key_state=talk_key_state, esc_key_state=esc_key_state)
+    voice_key = None if key_state is None else BoundKey(state=key_state, name=CAPS_LOCK, has_light=True)
+    key_states = KeyStates(voice_key=voice_key, esc_key_state=esc_key_state)
     module = VcModule(
         build_settings=lambda app_settings: settings,
-        read_keys=lambda vc_settings: key_states,
+        read_keys=lambda vc_settings, microphone_key: key_states,
         create_call=lambda vc_settings, states: VoiceCall(vc_settings, speech_out, speech_in, states),
     )
     log_dir = Path(tempfile.mkdtemp(prefix="vc-test-logs-"))
@@ -128,11 +129,6 @@ def key(request: pytest.FixtureRequest) -> KeyState | None:
 
 
 @pytest.fixture
-def talk_key(request: pytest.FixtureRequest) -> KeyState | None:
-    return getattr(request, "param", None)
-
-
-@pytest.fixture
 def esc_key(request: pytest.FixtureRequest) -> KeyState | None:
     return getattr(request, "param", None)
 
@@ -145,14 +141,13 @@ def client(
     whisper: FakeWhisperLoader,
     speech_scorer: FakeSpeechScorerLoader,
     key: KeyState | None,
-    talk_key: KeyState | None,
     esc_key: KeyState | None,
 ) -> Iterator[TestClient]:
     speech = SpeechOut(settings, launch=launcher)
     stt = SpeechToText(settings, load=whisper)
     speech_detector = SpeechDetector(settings, load=speech_scorer)
     speech_in = SpeechIn(settings, voice=speech, stt=stt, open_microphone=microphone, speech_detector=speech_detector)
-    app = create_app(settings, speech_out=speech, speech_in=speech_in, key_state=key, talk_key_state=talk_key, esc_key_state=esc_key)
+    app = create_app(settings, speech_out=speech, speech_in=speech_in, key_state=key, esc_key_state=esc_key)
     with TestClient(app, base_url=VC_BASE_URL, raise_server_exceptions=False) as test_client:
         yield test_client
 

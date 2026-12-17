@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import logging
 import tempfile
+from dataclasses import dataclass
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -23,12 +24,12 @@ from ..modules.cc.camera_switch import CameraSwitch, OffReason
 from ..modules.cc.camera_worker import CameraWorker
 from ..modules.cc.config import ControllerSettings as CcSettings
 from ..modules.cc.errors import ControllerError
-from ..modules.cc.hotkey import CameraKey, Gesture, KeyState, WindowsKeyState, resolve_camera_key
+from ..modules.cc.hotkey import CameraKey, Gesture, KeyName, KeyState, WindowsKeyState, resolve_camera_key
 from ..modules.cc.image_folder import ImageFolder
 from ..modules.cc.look_loop import LookClock, MonotonicClock
 from ..modules.cc.looks import LookRuns
 from ..modules.cc.models import ClipRequest, HealthResponse, LookStartRequest, SnapshotRequest, ToggleRequest
-from ..settings import ControllerSettings, hand_over_to_copied_code, read_environment_with_prefix
+from ..settings import ConfiguredKey, ControllerSettings, hand_over_to_copied_code, read_environment_with_prefix
 from .contract import ExceptionHandler
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,40 @@ JSON_MEDIA_TYPE = "application/json"
 HEALTH_PATH = "/cc/health"
 ACTION_THREAD_NAME_PREFIX = "cc-actions"
 ACTION_WORKERS = 2
+CAMERA_KEY = "camera"
+SHIFT_KEY_CODE = 0x10
+LOCK_KEY_CODES = frozenset({0x14, 0x90, 0x91})
+
+
+class ShiftQualifiedKeyState:
+    """Reads the key as down only while Shift is in the wanted position, so a key with and without Shift are two keys.
+
+    A key with no light reads its light as off and is never pressed: pressing it would type a character."""
+
+    def __init__(self, key: KeyState, shift: KeyState, with_shift: bool, has_light: bool) -> None:
+        self._key = key
+        self._shift = shift
+        self._with_shift = with_shift
+        self.has_light = has_light
+
+    def is_down(self) -> bool:
+        key_down = self._key.is_down()
+        shift_down = self._shift.is_down()
+        return key_down and shift_down == self._with_shift
+
+    def is_toggled_on(self) -> bool:
+        return self.has_light and self._key.is_toggled_on()
+
+    def press(self) -> None:
+        if self.has_light:
+            self._key.press()
+
+
+@dataclass(slots=True, frozen=True)
+class BoundKey:
+    state: KeyState
+    name: KeyName
+    has_light: bool
 
 
 class CameraService:
@@ -53,7 +88,7 @@ class CameraService:
         settings: CcSettings,
         worker: CameraWorker,
         folder: ImageFolder,
-        key_state: KeyState | None,
+        camera_key: BoundKey | None,
         look_clock: LookClock | None = None,
     ) -> None:
         self._settings = settings
@@ -66,9 +101,10 @@ class CameraService:
         self._event_loop: asyncio.AbstractEventLoop | None = None
         self._action_executor: ThreadPoolExecutor | None = None
         self._camera_key: CameraKey | None = None
-        if key_state is not None:
-            camera_key_name = resolve_camera_key(settings.camera_key)
-            self._camera_key = CameraKey(camera_key_name, key_state, self._on_key_gesture)
+        self._camera_key_has_light = False
+        if camera_key is not None:
+            self._camera_key = CameraKey(camera_key.name, camera_key.state, self._on_key_gesture)
+            self._camera_key_has_light = camera_key.has_light
 
     async def start_up(self) -> None:
         self._action_executor = ThreadPoolExecutor(max_workers=ACTION_WORKERS, thread_name_prefix=ACTION_THREAD_NAME_PREFIX)
@@ -160,7 +196,7 @@ class CameraService:
         await self._run_on_an_action_thread(self._set_the_light, self._switch.camera_on)
 
     def _set_the_light(self, on: bool) -> None:
-        if self._camera_key is None:
+        if self._camera_key is None or not self._camera_key_has_light:
             return
         try:
             self._camera_key.show_on_light(on)
@@ -208,15 +244,36 @@ def build_cc_settings(app_settings: ControllerSettings) -> CcSettings:
     return dataclasses.replace(own_settings, host=app_settings.host, port=app_settings.port)
 
 
-def read_windows_camera_key(settings: CcSettings) -> KeyState | None:
-    camera_key = resolve_camera_key(settings.camera_key)
-    return WindowsKeyState(camera_key.code)
+def resolve_configured_camera_key(configured: ConfiguredKey) -> KeyName:
+    try:
+        return resolve_camera_key(configured.key)
+    except ValueError as error:
+        raise ValueError(f"{configured.setting_name()} {configured.key!r}: {error}") from error
 
 
-def create_camera_service(settings: CcSettings, key_state: KeyState | None) -> CameraService:
+def key_has_light(key: KeyName, with_shift: bool) -> bool:
+    return key.code in LOCK_KEY_CODES and not with_shift
+
+
+def read_windows_camera_key(
+    settings: CcSettings,
+    camera_key: ConfiguredKey | None,
+    open_key: Callable[[int], KeyState] = WindowsKeyState,
+) -> BoundKey | None:
+    if camera_key is None:
+        return None
+    name = resolve_configured_camera_key(camera_key)
+    has_light = key_has_light(name, camera_key.with_shift)
+    key_state = open_key(name.code)
+    shift_state = open_key(SHIFT_KEY_CODE)
+    qualified = ShiftQualifiedKeyState(key_state, shift_state, camera_key.with_shift, has_light)
+    return BoundKey(state=qualified, name=name, has_light=has_light)
+
+
+def create_camera_service(settings: CcSettings, camera_key: BoundKey | None) -> CameraService:
     worker = CameraWorker(settings)
     folder = ImageFolder(settings.image_root)
-    return CameraService(settings, worker, folder, key_state)
+    return CameraService(settings, worker, folder, camera_key)
 
 
 def allowed_hosts_for_port(port: int) -> frozenset[str]:
@@ -296,8 +353,8 @@ class CcModule:
     def __init__(
         self,
         build_settings: Callable[[ControllerSettings], CcSettings] = build_cc_settings,
-        read_key: Callable[[CcSettings], KeyState | None] = read_windows_camera_key,
-        create_service: Callable[[CcSettings, KeyState | None], CameraService] = create_camera_service,
+        read_key: Callable[[CcSettings, ConfiguredKey | None], BoundKey | None] = read_windows_camera_key,
+        create_service: Callable[[CcSettings, BoundKey | None], CameraService] = create_camera_service,
     ) -> None:
         self._build_settings = build_settings
         self._read_key = read_key
@@ -360,8 +417,11 @@ class CcModule:
     async def start(self, settings: ControllerSettings) -> None:
         self._allowed_hosts = allowed_hosts_for_port(settings.port)
         cc_settings = self._build_settings(settings)
-        key_state = self._read_key(cc_settings)
-        service = self._create_service(cc_settings, key_state)
+        configured_key = settings.keys.get(CAMERA_KEY)
+        if configured_key is None:
+            logger.info("No '%s' key is configured; camera mode has no key", CAMERA_KEY)
+        camera_key = self._read_key(cc_settings, configured_key)
+        service = self._create_service(cc_settings, camera_key)
         try:
             await service.start_up()
         except Exception:

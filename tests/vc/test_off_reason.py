@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from fake_key import FakeKey
 from fake_microphone import FakeMicrophoneOpener
 from test_idle import SHORT_IDLE
-from test_push_to_talk import real_time_microphone
+from test_voice_key_toggles_the_microphone import real_time_microphone
 from wait import wait_until
 
 

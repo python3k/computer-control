@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from fake_key import GESTURE_SETTLE_S, FakeKey
 from fake_microphone import FakeMicrophoneOpener
 from fake_speech_worker import FakeBehaviour, FakeWorkerLauncher
-from test_push_to_talk import real_time_microphone
+from test_voice_key_toggles_the_microphone import real_time_microphone
 from computer_controller.api.vc import CALL_ENDED_LINE, CALL_ENDED_LINE_LIMIT_S
 from wait import wait_until
 

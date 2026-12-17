@@ -32,7 +32,7 @@ def test_the_voice_is_off_when_vc_starts(client: TestClient) -> None:
 
 
 def test_switching_the_voice_off_answers_the_new_state_and_keeps_the_mode(client: TestClient, microphone: FakeMicrophoneOpener) -> None:
-    client.post("/start", json={"mode": "ptt"})
+    client.post("/start", json={"mode": "continuous"})
     wait_until(lambda: microphone_open(client))
 
     body = switch_voice(client, False)
@@ -41,7 +41,7 @@ def test_switching_the_voice_off_answers_the_new_state_and_keeps_the_mode(client
     assert body == {"ok": True, "toggle_on": False, "listening": False}
     assert status["toggle_on"] is False
     assert status["state"] == "off"
-    assert status["mode"] == "ptt"
+    assert status["mode"] == "continuous"
     assert microphone.current.closed.wait(2)
 
 
@@ -121,14 +121,14 @@ def test_switching_the_voice_on_before_any_start_opens_the_microphone_in_continu
 
 
 def test_switching_the_voice_on_again_keeps_the_mode_of_the_last_start(client: TestClient, microphone: FakeMicrophoneOpener) -> None:
-    client.post("/start", json={"mode": "ptt"})
+    client.post("/start", json={"mode": "continuous"})
     switch_voice(client, False)
 
     switch_voice(client, True)
     status = client.get("/status").json()
 
     assert status["toggle_on"] is True
-    assert status["mode"] == "ptt"
+    assert status["mode"] == "continuous"
 
 
 def test_say_while_the_voice_is_off_answers_voice_off_without_speaking(client: TestClient, started: dict, launcher: FakeWorkerLauncher) -> None:

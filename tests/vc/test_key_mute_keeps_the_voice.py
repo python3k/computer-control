@@ -15,7 +15,7 @@ from speech_calls import PAUSE_AFTER_WORDS, SENTENCE, say_in_background
 from test_idle import MID_TURN_S
 from test_key_mute_then_the_call_dies import ONE_SECOND_IDLE, spoken_lines, status
 from test_listen import ONE_TURN, REQUEST_ARRIVAL_S, listen, listen_in_background, wait_for_whisper
-from test_push_to_talk import real_time_microphone
+from test_voice_key_toggles_the_microphone import real_time_microphone
 from test_say import wait_for_command_count
 from computer_controller.api.vc import CALL_ENDED_LINE
 from computer_controller.modules.vc.speech_in import AudioLoop

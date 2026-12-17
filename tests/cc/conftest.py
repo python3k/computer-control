@@ -10,12 +10,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from computer_controller.api.cc import CameraService, CcModule
+from computer_controller.api.cc import BoundKey, CameraService, CcModule
 from computer_controller.app import create_app as create_controller_app
 from computer_controller.modules.cc import hotkey
 from computer_controller.modules.cc.camera_worker import CameraWorker, PipedWorkerProcess
 from computer_controller.modules.cc.config import ControllerSettings
-from computer_controller.modules.cc.hotkey import KeyState
+from computer_controller.modules.cc.hotkey import KeyName, KeyState
 from computer_controller.modules.cc.image_folder import ImageFolder
 from computer_controller.modules.cc.look_loop import LookClock
 from computer_controller.settings import ControllerSettings as AppSettings
@@ -28,6 +28,7 @@ CC_BASE_URL = f"http://127.0.0.1:{APP_PORT}/cc"
 CLIENT_HEADERS = {"Content-Type": "application/json"}
 LONGEST_COLLECT_S = 3600.0
 COMMANDS_THAT_OPEN_THE_CAMERA = frozenset({"snapshot", "clip"})
+SCROLL_LOCK = KeyName(name="scrolllock", code=0x91)
 
 
 class RealCameraBlocked(RuntimeError):
@@ -70,10 +71,11 @@ def create_app(
 ) -> FastAPI:
     camera_worker = worker or CameraWorker(settings, launch=FakeWorkerLauncher())
     images = folder or ImageFolder(settings.image_root, pid=TEST_PID, process_alive=lambda pid: False)
-    service = CameraService(settings, camera_worker, images, key_state, look_clock)
+    camera_key = None if key_state is None else BoundKey(state=key_state, name=SCROLL_LOCK, has_light=True)
+    service = CameraService(settings, camera_worker, images, camera_key, look_clock)
     module = CcModule(
         build_settings=lambda app_settings: settings,
-        read_key=lambda cc_settings: key_state,
+        read_key=lambda cc_settings, configured_key: camera_key,
         create_service=lambda cc_settings, key: service,
     )
     log_dir = Path(tempfile.mkdtemp(prefix="cc-test-logs-"))

@@ -32,10 +32,10 @@ def test_status_answers_under_vc_with_every_field_the_skill_reads(client: TestCl
 
 
 def test_start_answers_under_vc_with_the_call_switched_on(client: TestClient) -> None:
-    response = client.post("http://testserver/vc/start", json={"mode": "ptt"})
+    response = client.post("http://testserver/vc/start", json={"mode": "continuous"})
 
     assert response.status_code == 200
-    assert response.json() == {"ok": True, "toggle_on": True, "mode": "ptt", "listening": True}
+    assert response.json() == {"ok": True, "toggle_on": True, "mode": "continuous", "listening": True}
 
 
 def test_toggle_off_answers_under_vc(client: TestClient, started: dict) -> None:

@@ -11,7 +11,7 @@ from fake_speech_worker import WORD_AUDIO_MS, FakeBehaviour, FakeWorkerLauncher
 from speech_calls import PAUSE_AFTER_WORDS, SENTENCE, say_in_background
 from test_key_mute_then_the_call_dies import spoken_lines, status
 from test_key_mute_keeps_the_voice import start_and_mute_with_the_key
-from test_push_to_talk import real_time_microphone
+from test_voice_key_toggles_the_microphone import real_time_microphone
 from test_say import wait_for_command_count
 from wait import wait_until
 
@@ -89,7 +89,7 @@ def test_esc_held_down_before_the_voice_starts_does_not_stop_it(client: TestClie
 @pytest.mark.parametrize("esc_key", [FakeKey()], indirect=True)
 @pytest.mark.parametrize("microphone", [real_time_microphone()], indirect=True)
 def test_esc_leaves_the_call_the_microphone_and_the_mode_as_they_were(client: TestClient, launcher: FakeWorkerLauncher, key: FakeKey, esc_key: FakeKey, microphone: FakeMicrophoneOpener) -> None:
-    client.post("/start", json={"mode": "ptt"})
+    client.post("/start")
     wait_until(lambda: status(client)["microphone"]["open"])
     thread, stopped = say_in_background(client, SENTENCE)
     assert launcher.current.paused.wait(5)
@@ -105,12 +105,12 @@ def test_esc_leaves_the_call_the_microphone_and_the_mode_as_they_were(client: Te
     assert after_esc["toggle_on"] is True
     assert after_esc["enabled_by_caller"] is True
     assert after_esc["off_reason"] is None
-    assert after_esc["mode"] == "ptt"
+    assert after_esc["mode"] == "continuous"
     assert after_esc["listening"] is True
     assert after_esc["microphone"]["open"] is True
     assert len(microphone.opened) == 1
-    assert key.light_on is False
-    assert key.vc_presses == 0
+    assert key.light_on is True
+    assert key.vc_presses == 1
     assert next_say["outcome"] == "finished"
     assert "stopped_by" not in next_say
 

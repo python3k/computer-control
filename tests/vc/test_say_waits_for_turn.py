@@ -5,14 +5,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from fake_key import FakeKey
 from fake_microphone import FakeMicrophoneOpener
 from fake_speech_worker import FakeWorkerLauncher
 from fake_whisper import HEARD_TEXT
 from sounds import joined, quiet, speech
 from speech_calls import say_in_background
 from test_listen import listen, wait_for_whisper
-from test_push_to_talk import TALKING_HOLD_S, real_time_microphone
 from wait import wait_until
 
 MID_SPEECH_S = 1.5
@@ -47,7 +45,6 @@ def test_a_say_while_a_turn_is_being_heard_speaks_only_once_the_turn_has_ended(c
     assert heard["outcome"] == "turn"
     assert heard["text"] == HEARD_TEXT
     assert heard["ended"] == "silence"
-    assert "interrupted" not in heard
 
 
 @pytest.mark.parametrize("settings", [SHORT_WAIT], indirect=True)
@@ -108,26 +105,3 @@ def test_a_say_with_no_turn_being_heard_speaks_at_once_and_answers_without_waite
 
     assert reply["outcome"] == "finished"
     assert "waited_s" not in reply
-
-
-@pytest.mark.parametrize("talk_key", [FakeKey()], indirect=True)
-@pytest.mark.parametrize("microphone", [real_time_microphone()], indirect=True)
-def test_a_say_while_the_push_to_talk_key_is_held_speaks_only_once_it_is_let_go(client: TestClient, talk_key: FakeKey, launcher: FakeWorkerLauncher) -> None:
-    wait_for_whisper(client)
-    client.post("/start", json={"mode": "ptt"})
-    wait_until(lambda: client.get("/status").json()["microphone"]["open"])
-    talk_key.hold()
-    wait_until(lambda: turn_in_progress(client))
-
-    thread, reply = say_in_background(client, "Here is my answer")
-    time.sleep(TALKING_HOLD_S)
-    sent_while_held = spoken_commands(launcher)
-    talk_key.let_go()
-    thread.join(5)
-    heard = listen(client)
-
-    assert sent_while_held == []
-    assert reply["outcome"] == "finished"
-    assert reply["waited_s"] >= TALKING_HOLD_S
-    assert heard["ended"] == "key_released"
-    assert "interrupted" not in heard

@@ -1,1 +1,1 @@
-{"port": 8890}
+{"port": 8890, "keys": {"microphone": "0xDE", "camera": "shift+0xDE"}}

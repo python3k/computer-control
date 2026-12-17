@@ -173,13 +173,15 @@ primary monitor as screen 1.
 | Endpoint | Body | Reply (`ok: true` plus) |
 |---|---|---|
 | `GET /status` | none | `toggle_on`, `enabled_by_caller`, `off_reason`, `state`, `mode`, `speaking`, listening fields |
-| `POST /start` | `{"mode": "continuous" \| "ptt"}`, optional | `toggle_on: true`, `mode`, `listening` |
+| `POST /start` | none (`{"mode": "continuous"}` is accepted) | `toggle_on: true`, `mode`, `listening` |
 | `POST /toggle` | `{"on": true \| false}` | `toggle_on`, `listening` |
 | `POST /say` | `{"text": str}` (not empty) | `outcome`, `spoken_until_word`, `spoken_s` |
 | `POST /stop-speaking` | none | `stopped`, `speaking` |
 | `POST /listen` | `{"timeout_s": 30}` (up to 600), optional | `outcome`; when it is `"turn"` also `text`, `unclear`, `ended`, `audio_s`, `transcribe_s` |
 
 - Voice is off after every start of the app until `POST /start` or `POST /toggle {"on": true}`.
+- The microphone key (`keys.microphone` in `computer-controller.json`) mutes and unmutes the microphone inside a
+  call; `GET /status` `voice_key` names it (`null` when none is set). `ptt_key` is always `null`.
 - **Failure body:** `{"ok": false, "error": {"code", "message", "details"}}`. Codes: `VOICE_OFF`,
   `MIC_NOT_AVAILABLE`, `TRANSCRIPTION_FAILED`, `ENGINE_NOT_READY`, `INVALID_REQUEST` (HTTP `422`),
   `CONTROLLER_INTERNAL_ERROR`.
@@ -189,6 +191,8 @@ primary monitor as screen 1.
 - **Every request except `GET /cc/health` must send `Content-Type: application/json`, also when it has no body**,
   and a local `Host` header. Otherwise CC answers `403` with `REQUEST_NOT_FROM_A_CLIENT`.
 - **Camera mode is off after every start of the app** and captures nothing until it is switched on.
+- The camera key (`keys.camera` in `computer-controller.json`, by default Shift+²) switches camera mode inside a
+  started camera mode; `GET /status` `camera_key` names it (`null` when none is set).
 
 | Endpoint | Body | Reply (`ok: true` plus) |
 |---|---|---|

@@ -81,6 +81,25 @@ assistant to do it, to get a skill or an instructions file of your own.
 
 ## Settings
 
+`computer-controller.json` in this folder holds the port and the keys, read once when the app starts:
+
+```json
+{"port": 8890, "keys": {"microphone": "0xDE", "camera": "shift+0xDE"}}
+```
+
+| Entry | Meaning |
+|---|---|
+| `port` | the port the app listens on (8890 when missing) |
+| `keys.microphone` | the key that switches VC's microphone on and off inside a voice call; `0xDE` is the ² key left of 1 |
+| `keys.camera` | the key that switches CC's camera mode on and off; `shift+0xDE` is ³, the same key with Shift |
+
+A key is a key name the modules know (for example `scrolllock`, `pause`, `f13`) or a virtual-key code such as
+`0xDE`, optionally prefixed with `shift+`. A key with `shift+` counts only while Shift is held, one without only
+while Shift is up, so ² and ³ never act together. A key missing from the file is not bound: nothing reacts to
+it. A value that is not a key stops the app at start with a message naming the file and the entry. Only a lock
+key (Num Lock, Scroll Lock) without `shift+` gets its light set to match; any other key is only read,
+never pressed. VC listens one way only: a press of the microphone key mutes or unmutes it.
+
 Set as environment variables before `start.bat`:
 
 | Variable | Default | Meaning |
