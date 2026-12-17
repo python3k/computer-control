@@ -41,6 +41,17 @@ def test_core_rule_catches_a_core_importing_the_skeleton(tmp_path: Path) -> None
     assert violations == ["computer_controller.modules.vc.speech:1 imports computer_controller.settings.ControllerSettings"]
 
 
+def test_core_files_starting_with_a_byte_order_mark_are_still_checked(tmp_path: Path) -> None:
+    write_package(tmp_path, {})
+    core_file = tmp_path / "computer_controller" / "modules" / "vc" / "speech.py"
+    core_file.write_text("from ...settings import ControllerSettings\n", encoding="utf-8-sig")
+    sources = load_source_files(tmp_path / "computer_controller")
+
+    violations = find_cores_reaching_outside_their_package(sources)
+
+    assert violations == ["computer_controller.modules.vc.speech:1 imports computer_controller.settings.ControllerSettings"]
+
+
 def test_core_rule_allows_imports_inside_its_own_package(tmp_path: Path) -> None:
     sources = write_package(tmp_path, {"modules/vc/speech.py": "from .errors import ControllerError\n"})
 

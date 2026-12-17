@@ -39,7 +39,7 @@ def load_source_files(package_root: Path) -> list[SourceFile]:
         relative_parts = path.relative_to(package_root.parent).with_suffix("").parts
         is_package = relative_parts[-1] == "__init__"
         module_parts = relative_parts[:-1] if is_package else relative_parts
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
         tree = ast.parse(text, filename=str(path))
         source_files.append(SourceFile(path, ".".join(module_parts), is_package, tree))
     return source_files

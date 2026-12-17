@@ -13,3 +13,4 @@ logs/
 models/
 runs/
 hs_err_pid*.log
+run/

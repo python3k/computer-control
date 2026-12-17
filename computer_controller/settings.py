@@ -30,3 +30,8 @@ class ControllerSettings:
     def require_allowed_bind(self) -> None:
         if self.host not in _LOCALHOST_NAMES:
             raise ValueError(f"Refusing to bind to {self.host!r}: only {sorted(_LOCALHOST_NAMES)} are allowed.")
+
+
+# Provisional: modules whose original read their own variables (DC's DESKTOP_CONTROLLER_*) get them here until the user settles module settings (HUMAN.md).
+def read_environment_with_prefix(prefix: str) -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name.startswith(prefix)}

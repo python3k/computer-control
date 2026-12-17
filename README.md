@@ -1,43 +1,82 @@
 # computer-controller
 
-> Status: **planned, not built yet.** Nothing in this repo runs so far.
+Computer control for AI assistants, on Windows.
 
-One local Windows application that bundles the five computer controllers into a single process on a single port,
-with one start and one stop:
+## What it is
 
-| Path | Module | Ported from | What it does |
-|---|---|---|---|
-| `/dc` | DC | `desktop-controller` | the real screen, mouse and keyboard, on all monitors |
-| `/dbc` | DBC | `desktop-browser-controller` | its own visible Chrome/Edge, driven by page elements |
-| `/uiac` | UIAC | `uia-controller` | native apps through the Windows UI Automation tree, window placement |
-| `/vc` | VC | `voice-control` | speech in (Whisper on the NPU) and speech out (the Windows voice) |
-| `/cc` | CC | `camera-control` | stills and short clips from the camera; off after every start until enabled |
+A local service for Windows that gives an AI assistant hands, eyes, ears and a voice on your computer. The
+assistant can:
 
-Each module answers exactly as its original service does, only under its own path: `/uiac/windows` answers as
-`uia-controller`'s `/windows` does. `/health` at the root names `computer-controller` and lists each module's state.
+- see the screen and use the mouse and keyboard,
+- operate a browser and native Windows apps, and arrange their windows,
+- talk with you and listen to you,
+- take pictures and short clips with the camera, when you allow it.
 
-**Default port: `8890`** (provisional; chosen to be free of the original controllers' ports 8877, 8000, 8879, 8885
-and 8886, so the old and new can run side by side while switching).
+It runs on your own computer only, and nothing is reachable from outside it.
 
-## How it is built
+> Status: **in progress.** The voice module (`/vc`) works; the other modules are being added one by one.
 
-- **Python 3.14**, one virtual environment for all modules.
-- **The original controller repos are never changed.** Each module's core is copied into
-  `computer_controller/modules/<module>/` unchanged; its web interface (`app.py`) is copied into
-  `computer_controller/api/<module>.py`. Everything that bundles them (startup, shutdown, health, logs, auth)
-  lives in `computer_controller/` itself.
-- **Bringing an improvement over** from an original repo means copying that module again with the sync script and
-  running its tests.
-- **Logs:** one file per module in `logs/` (`dc.log`, `dbc.log`, `uiac.log`, `vc.log`, `cc.log`), and console lines
-  prefixed `[DC]`, `[DBC]`, `[UIAC]`, `[VC]`, `[CC]`.
-- **Auth:** optional bearer token on the DBC and UIAC routes, as in the originals; DC, VC and CC have none.
+## Modules
 
-## How to use
+| Path | Module | What it does |
+|---|---|---|
+| `/dc` | DC | the real screen, mouse and keyboard, on all monitors |
+| `/dbc` | DBC | its own visible browser, driven by page elements |
+| `/uiac` | UIAC | native Windows apps by name and role, and window placement |
+| `/vc` | VC | speaks and listens |
+| `/cc` | CC | stills and short clips from the camera; off after every start until enabled |
 
-Not available yet. Planned: `start.bat`, `stop.bat` and `status.bat`, running the app as one tab in the
-`controllers` Windows Terminal window. The `computer-control` Claude Code skill will switch to this app once it
-passes its live check; until then it uses the original services.
+## Requirements
 
-## Out of scope
+- Windows 11
+- Python 3.14
 
-The phone controller (PC) is not part of this app.
+## Install
+
+```bat
+py -3.14 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e .[test]
+```
+
+The voice module also needs its model files in `models\vc\`.
+
+## Start, check, stop
+
+```bat
+start.bat     rem starts the app in a tab named CCTRL of the Windows Terminal window "controllers"
+status.bat    rem checks that it answers
+stop.bat      rem stops it cleanly
+```
+
+The app listens on `http://127.0.0.1:8890`. `GET /health` names `computer-controller` and lists each module's
+state. Each module's endpoints sit under its path, for example `GET /vc/status`.
+
+## Using it with an AI assistant
+
+The app works with any AI assistant that can make local HTTP calls. It only offers the API; the assistant also
+needs instructions on how and when to use it, in whatever form it reads: a skill, or an instructions file such
+as `CLAUDE.md` or `AGENTS.md`. The instructions should name this app's address and endpoints, the
+safety rules (which actions need your go-ahead), and which module fits which job. No such instructions are
+included in this repo.
+
+## Settings
+
+Set as environment variables before `start.bat`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `COMPUTER_CONTROLLER_PORT` | `8890` | the port |
+| `COMPUTER_CONTROLLER_HOST` | `127.0.0.1` | the address it listens on |
+| `COMPUTER_CONTROLLER_TOKEN` | none | bearer token required on the DBC and UIAC routes when set |
+| `COMPUTER_CONTROLLER_LOG_DIR` | `logs` | where the log files go |
+
+## Logs
+
+One file per module in `logs\` (`dc.log`, `vc.log`, ...). Console lines carry the module's label: `[DC]`, `[VC]`,
+and so on.
+
+## Tests
+
+```bat
+.venv\Scripts\python.exe -m pytest
+```

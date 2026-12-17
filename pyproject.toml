@@ -5,9 +5,11 @@ description = "One local FastAPI app bundling the desktop, browser, UI Automatio
 requires-python = ">=3.14"
 dependencies = [
   "fastapi",
+  "mss>=9.0.1",
   "numpy>=2,<3",
   "openvino>=2026.4.1,<2027",
   "openvino-genai>=2026.4.1,<2027",
+  "pillow>=10.0.0,<12",
   "pydantic",
   "uvicorn",
 ]
