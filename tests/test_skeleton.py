@@ -35,8 +35,10 @@ def test_module_failing_to_stop_is_logged_and_others_still_stop(tmp_path):
     assert app.state.module_states == {"dc": "stopped", "vc": "started"}
 
 
-def test_registry_holds_no_modules_yet():
-    assert registered_modules() == []
+def test_registry_holds_the_ported_modules_in_start_order():
+    names = [module.name for module in registered_modules()]
+
+    assert names == ["vc"]
 
 
 def test_local_shutdown_asks_attached_server_to_exit(tmp_path):

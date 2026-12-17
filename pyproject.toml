@@ -5,6 +5,9 @@ description = "One local FastAPI app bundling the desktop, browser, UI Automatio
 requires-python = ">=3.14"
 dependencies = [
   "fastapi",
+  "numpy>=2,<3",
+  "openvino>=2026.4.1,<2027",
+  "openvino-genai>=2026.4.1,<2027",
   "pydantic",
   "uvicorn",
 ]
@@ -23,9 +26,17 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["computer_controller*"]
 
+[tool.setuptools.package-data]
+"computer_controller.modules.vc" = ["*.ps1"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov --cov-report=term-missing --cov-report=json:coverage.json"
+markers = [
+  "speech_worker: starts the real PowerShell speech worker with its sound sent nowhere",
+  "speech_detector: runs the real speech detector (Silero VAD) from models/ on the CPU (skipped when the model file is missing)",
+  "whisper: runs the real Whisper pipeline from models/ (skipped when the model folder is missing; device from VC_TEST_WHISPER_DEVICE, default CPU)",
+]
 
 [tool.coverage.run]
 branch = true
