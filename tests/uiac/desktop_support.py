@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ctypes
-import os
 import warnings
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -12,6 +11,7 @@ import httpx
 import pytest
 
 from computer_controller.modules.uiac.elements import process_name_of
+from computer_controller.settings import CONFIG_FILE, read_configured_port
 
 _user32 = ctypes.windll.user32
 
@@ -125,7 +125,7 @@ class GuardedUiacClient:
 
 @pytest.fixture(scope="session")
 def uiac() -> UiacClient:
-    port = os.getenv("COMPUTER_CONTROLLER_PORT", "8890")
+    port = read_configured_port(CONFIG_FILE)
     client = UiacClient(f"http://127.0.0.1:{port}/uiac")
     try:
         health = client.health()

@@ -62,7 +62,12 @@ status.bat    rem checks that it answers
 stop.bat      rem stops it cleanly
 ```
 
-The app listens on `http://127.0.0.1:8890`. `GET /health` names `computer-controller` and lists each module's
+The app listens on `http://127.0.0.1:<port>`. The port is set in `computer-controller.json` in this folder
+(`{"port": 8890}`; 8890 is used when the file or the value is missing), and the app, the scripts and the client
+all read it there. The app runs once: `start.bat` prints `COMPUTER_CONTROLLER_ALREADY_RUNNING` and starts nothing
+when the app already answers on that port. When another program holds the port, `start.bat` starts nothing, names
+the port and the program holding it, asks you to free the port or set another one in `computer-controller.json`,
+and ends with `PORT_<port>_HELD_BY_ANOTHER_SERVICE_NOT_STARTED` (exit code 1). `GET /health` names `computer-controller` and lists each module's
 state. Each module's endpoints sit under its path, for example `GET /vc/status`.
 
 ## Using it with an AI assistant
@@ -81,7 +86,6 @@ Set as environment variables before `start.bat`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `COMPUTER_CONTROLLER_PORT` | `8890` | the port |
 | `COMPUTER_CONTROLLER_HOST` | `127.0.0.1` | the address it listens on |
 | `COMPUTER_CONTROLLER_TOKEN` | none | bearer token required on the DBC and UIAC routes when set |
 | `COMPUTER_CONTROLLER_LOG_DIR` | `logs` | where the log files go |

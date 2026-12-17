@@ -18,7 +18,8 @@ drive a browser page, take a screenshot, talk by voice or look through the camer
 
 ## 1. The app
 
-- **Address:** `http://127.0.0.1:8890`. The port comes from `COMPUTER_CONTROLLER_PORT` (default `8890`).
+- **Address:** `http://127.0.0.1:<port>`, the port set in the app's `computer-controller.json` (default 8890); the
+  app runs once, and `start.bat` refuses a second start or a port held by another program.
 - **Repo folder:** `{{PATH_TO_THE_COMPUTER_CONTROLLER_REPO}}`. Logs are in its `logs\` folder, one file per module
   (`dc.log`, `dbc.log`, `uiac.log`, `vc.log`, `cc.log`).
 - **Health of the whole app:** `GET /health` answers

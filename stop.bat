@@ -1,9 +1,9 @@
 @echo off
 setlocal
 
-if not defined COMPUTER_CONTROLLER_PORT set "COMPUTER_CONTROLLER_PORT=8890"
-
-set "BASE_URL=http://127.0.0.1:%COMPUTER_CONTROLLER_PORT%"
+set "PORT=8890"
+for /f "usebackq delims=" %%P in (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "try { $config = Get-Content -Raw -ErrorAction Stop '%~dp0computer-controller.json' | ConvertFrom-Json; if ($config.port) { $config.port } else { 8890 } } catch { 8890 }"`) do set "PORT=%%P"
+set "BASE_URL=http://127.0.0.1:%PORT%"
 set "HEALTH_FILE=%TEMP%\computer_controller_stop_health.json"
 
 %SystemRoot%\System32\curl.exe -s -m 3 %BASE_URL%/health > "%HEALTH_FILE%" 2>nul
@@ -11,7 +11,7 @@ if errorlevel 1 goto not_running
 %SystemRoot%\System32\findstr.exe /C:"\"service\":\"computer-controller\"" "%HEALTH_FILE%" >nul 2>nul
 if errorlevel 1 goto foreign
 
-%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop.ps1" -Port %COMPUTER_CONTROLLER_PORT% >nul
+%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop.ps1" -Port %PORT% >nul
 
 set "REMAINING=10"
 :wait
@@ -35,5 +35,5 @@ echo COMPUTER_CONTROLLER_NOT_RUNNING
 exit /b 0
 
 :foreign
-echo PORT_%COMPUTER_CONTROLLER_PORT%_HELD_BY_ANOTHER_SERVICE_NOT_STOPPED
+echo PORT_%PORT%_HELD_BY_ANOTHER_SERVICE_NOT_STOPPED
 exit /b 1
